@@ -1,0 +1,28 @@
+{
+  "name": "vibepack",
+  "version": "0.1.0",
+  "description": "Portable vibe packs, version-pinned MCP servers, and auto-mode guardrails across Antigravity, Claude Code, and Codex.",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "vibepack": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && chmod +x dist/cli.js",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.8.0",
+    "vitest": "^3.1.0"
+  }
+}

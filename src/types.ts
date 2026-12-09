@@ -1,0 +1,228 @@
+export type HarnessId = "agy" | "claude" | "codex";
+
+export const ALL_HARNESSES: readonly HarnessId[] = ["agy", "claude", "codex"] as const;
+
+export type AgentMode = "auto" | "accept-edits" | "default";
+
+export type McpTransport = "npm" | "pypi" | "command" | "http";
+
+export interface McpSpec {
+  /** Logical name registered in each harness (e.g. "fetch", "context7") */
+  name: string;
+  /** How this MCP server is distributed/launched */
+  transport: McpTransport;
+  /** npm package name (transport="npm") or PyPI package name (transport="pypi") */
+  package?: string;
+  /** Version constraint or "latest" (resolved & pinned in lockfile) */
+  version?: string;
+  /** Executable command for transport="command", or optional custom binary name */
+  command?: string;
+  /** Extra arguments passed to the MCP server */
+  args?: string[];
+  /** Remote URL for transport="http" */
+  url?: string;
+  /** Environment variable names required at runtime (never store secret values here) */
+  envVars?: string[];
+  /** Static non-secret env vars if needed */
+  env?: Record<string, string>;
+  /** Target harnesses (defaults to all detected harnesses) */
+  harnesses?: HarnessId[];
+  /** Skip installing in harnesses that already provide this native capability (e.g. "web-fetch") */
+  skipIfNative?: Array<"web-fetch" | "web-search">;
+  /** Force install even if the harness has a native equivalent */
+  forceAll?: boolean;
+  /** Optional human description */
+  description?: string;
+}
+
+export interface PinnedMcp {
+  name: string;
+  transport: McpTransport;
+  package?: string;
+  resolvedVersion?: string;
+  command?: string;
+  args?: string[];
+  url?: string;
+  envVars?: string[];
+  env?: Record<string, string>;
+  harnesses?: HarnessId[];
+  skipIfNative?: Array<"web-fetch" | "web-search">;
+  forceAll?: boolean;
+  sourcePack: string;
+}
+
+export interface CommandGuardrail {
+  /** Command prefix tokens, e.g. ["git", "push"] or ["gh", "pr", ["view", "list"]] */
+  cmd: Array<string | string[]>;
+  /** Match only when any of these flags/args appear anywhere after the prefix */
+  withAnyFlag?: string[];
+  /** Optional regex for arg suffixes (e.g. npm run test:*) */
+  allowColonSuffix?: boolean;
+}
+
+export interface GuardrailPolicy {
+  /** Desired default mode across harnesses (defaults to "auto") */
+  mode?: AgentMode;
+  /** Explicit prompts even when auto mode is enabled */
+  ask?: CommandGuardrail[];
+  /** Hard blocks */
+  deny?: CommandGuardrail[];
+  /** Trusted command/tool exceptions that classifiers or sandboxes may snag on */
+  allow?: CommandGuardrail[];
+  /** Trusted MCP tool wildcards (e.g. "fetch/*") */
+  allowMcp?: string[];
+  /** Allow native web search/fetch tools where supported */
+  allowNativeWeb?: boolean;
+}
+
+export interface RuleFragment {
+  id: string;
+  title?: string;
+  content: string;
+  /** Restrict rule fragment to specific harnesses if omitted applies to all */
+  harnesses?: HarnessId[];
+}
+
+export interface SkillEntry {
+  name: string;
+  /** Absolute path to the directory containing SKILL.md */
+  sourceDir: string;
+  /** Source pack identifier */
+  sourcePack: string;
+}
+
+export interface GuidanceEntry {
+  /** Relative path under ~/.agents/guidance, e.g. "bug-fixes.md" */
+  relativePath: string;
+  /** Absolute path on disk OR inline content */
+  sourcePath?: string;
+  content?: string;
+  sourcePack: string;
+}
+
+export interface PrerequisiteSpec {
+  cmd: string;
+  required?: boolean;
+  purpose?: string;
+  /** Verify visible on standard non-login PATH (important for MCP hosts like uvx) */
+  checkNonLoginPath?: boolean;
+  installHint?: {
+    macos?: string;
+    linux?: string;
+  };
+}
+
+export interface PackCompatibility {
+  harnesses?: HarnessId[];
+  /** Optional model versions this pack was tuned/tested against (seam for future model pinning) */
+  testedModels?: Record<string, string>;
+}
+
+export interface PackManifest {
+  schemaVersion?: 1;
+  name: string;
+  version: string;
+  description?: string;
+  tags?: string[];
+  compatibility?: PackCompatibility;
+  rules?: Array<{
+    id?: string;
+    file?: string;
+    content?: string;
+    harnesses?: HarnessId[];
+  }>;
+  /** Directory relative to pack root containing skill subdirectories with SKILL.md */
+  skillsDir?: string;
+  /** Directory relative to pack root containing guidance markdown files */
+  guidanceDir?: string;
+  /** Inline guidance files (used by built-in packs) */
+  guidance?: Array<{
+    relativePath: string;
+    content: string;
+  }>;
+  mcps?: McpSpec[];
+  guardrails?: GuardrailPolicy;
+  prerequisites?: PrerequisiteSpec[];
+}
+
+export interface LoadedPack {
+  id: string;
+  source: string;
+  manifest: PackManifest;
+  rootDir?: string;
+  commit?: string;
+  rules: RuleFragment[];
+  skills: SkillEntry[];
+  guidance: GuidanceEntry[];
+  mcps: McpSpec[];
+  guardrails?: GuardrailPolicy;
+  prerequisites: PrerequisiteSpec[];
+}
+
+export interface UserConfig {
+  schemaVersion: 1;
+  /** Default agent mode across all harnesses */
+  mode: AgentMode;
+  /** Ordered list of pack references: builtin:<name>, gh:<owner/repo>[@ref], local:<path> */
+  packs: string[];
+  /** Additional user-level MCP servers synced across all harnesses */
+  mcps?: McpSpec[];
+  /** User-level guardrail additions or overrides */
+  guardrails?: GuardrailPolicy;
+  /** Personal rules appended after all packs */
+  personalRules?: string;
+  /** Optional target harness allowlist (defaults to all detected) */
+  harnesses?: HarnessId[];
+  /** Optional GitHub repo (e.g. "davejohnson/my-vibepack") for multi-machine push/pull */
+  remote?: {
+    repo: string;
+    branch?: string;
+  };
+}
+
+export interface LockedPack {
+  source: string;
+  version: string;
+  commit?: string;
+  updatedAt: string;
+}
+
+export interface LockedMcp {
+  transport: McpTransport;
+  package?: string;
+  version: string;
+  resolvedAt: string;
+}
+
+export interface Lockfile {
+  schemaVersion: 1;
+  packs: Record<string, LockedPack>;
+  mcps: Record<string, LockedMcp>;
+}
+
+export interface HarnessManagedState {
+  mcpNames: string[];
+  permissionAllow: string[];
+  permissionAsk: string[];
+  permissionDeny: string[];
+  skillNames: string[];
+}
+
+export interface ManagedState {
+  schemaVersion: 1;
+  lastSyncedAt: string;
+  harnesses: Partial<Record<HarnessId, HarnessManagedState>>;
+  sharedSkills: string[];
+  sharedGuidance: string[];
+}
+
+export interface ComposedVibe {
+  mode: AgentMode;
+  packs: LoadedPack[];
+  rulesByHarness: Record<HarnessId, string>;
+  skills: SkillEntry[];
+  guidance: GuidanceEntry[];
+  mcps: McpSpec[];
+  guardrails: Required<Pick<GuardrailPolicy, "mode" | "allow" | "ask" | "deny" | "allowMcp" | "allowNativeWeb">>;
+  prerequisites: PrerequisiteSpec[];
+}
