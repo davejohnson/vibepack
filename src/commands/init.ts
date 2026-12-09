@@ -29,10 +29,14 @@ export async function runInit(paths: VibepackPaths, options?: InitOptions): Prom
     config.remote = { repo: options.remoteRepo };
   }
 
-  saveUserConfig(paths, config);
+  if (!options?.dryRun) {
+    saveUserConfig(paths, config);
+  }
 
   const lines = [
-    `Initialized vibepack config at ${paths.configFile}`,
+    options?.dryRun
+      ? `[dry-run] Would initialize vibepack config at ${paths.configFile}`
+      : `Initialized vibepack config at ${paths.configFile}`,
     `Detected harnesses: ${installed.length > 0 ? installed.join(", ") : "(none yet)"}`,
     `Packs: ${config.packs.join(", ")}`
   ];
@@ -41,7 +45,8 @@ export async function runInit(paths: VibepackPaths, options?: InitOptions): Prom
     lines.push("");
     const report = await runSync(paths, {
       dryRun: options?.dryRun,
-      offline: options?.offline
+      offline: options?.offline,
+      configOverride: options?.dryRun ? config : undefined
     });
     lines.push(formatSyncReport(report));
   }

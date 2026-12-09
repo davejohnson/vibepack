@@ -136,7 +136,7 @@ describe("end-to-end sync, lockstep MCP updates, pruning, and agent-setup compat
     expect(fs.existsSync(path.join(paths.sharedSkillsDir, "cross-review", "SKILL.md"))).toBe(true);
 
     // Doctor passes with 0 failures
-    const docReport = await runDoctor(paths, { which: fakeWhich });
+    const docReport = await runDoctor(paths, { which: fakeWhich, skipCrossReviewModelCheck: true });
     expect(docReport.failed).toBe(0);
 
     // Lockstep update bumps context7 to 1.5.0 across all 3 harnesses at once
@@ -168,5 +168,62 @@ describe("end-to-end sync, lockstep MCP updates, pruning, and agent-setup compat
     expect(claudeAfter.context7).toBeUndefined();
     expect(claudeAfter.hypervibe).toBeDefined();
     expect(parseCodexMcpServer(fs.readFileSync(paths.codex.configToml, "utf8"), "context7")).toBeNull();
+  });
+
+  it("replaces a legacy agent-setup cleanly using built-in packs alone (including bundled skills and guidance)", async () => {
+    const home = makeTempHome();
+    const paths = resolvePaths(home);
+
+    // Simulate an existing agent-setup checkout and its symlinks + Codex rules
+    const legacyRepo = path.join(home, "legacy-agent-setup");
+    fs.mkdirSync(path.join(legacyRepo, "shared", "guidance"), { recursive: true });
+    fs.writeFileSync(path.join(legacyRepo, "shared", "guidance", "bug-fixes.md"), "# old bug fixes\n");
+    fs.mkdirSync(path.join(legacyRepo, "agy"), { recursive: true });
+    fs.writeFileSync(
+      path.join(legacyRepo, "agy", "mcp_config.json"),
+      JSON.stringify({ mcpServers: { fetch: { command: "uvx", args: ["mcp-server-fetch"] } } })
+    );
+
+    fs.mkdirSync(paths.sharedAgentsDir, { recursive: true });
+    fs.symlinkSync(path.join(legacyRepo, "shared", "guidance"), paths.sharedGuidanceDir);
+    fs.mkdirSync(paths.agy.configDir, { recursive: true });
+    fs.symlinkSync(path.join(legacyRepo, "agy", "mcp_config.json"), paths.agy.mcpConfig);
+    fs.mkdirSync(paths.claude.rootDir, { recursive: true });
+    fs.mkdirSync(paths.codex.rulesDir, { recursive: true });
+    fs.writeFileSync(path.join(paths.codex.rulesDir, "agent-setup.rules"), "# old codex rules\n");
+
+    // Default config uses ONLY built-in vibepack packs (no agent-setup repo needed!)
+    const config = createDefaultConfig();
+    saveUserConfig(paths, config);
+
+    const fetcher = mockRegistry({ "mcp-server-fetch": "2026.12.5" });
+    const fakeWhich = (cmd: string) => `/usr/local/bin/${cmd}`;
+
+    // Dry run succeeds without mutating legacy symlinks
+    const dry = await runSync(paths, { dryRun: true, fetcher, which: fakeWhich });
+    expect(dry.actions.length).toBeGreaterThan(0);
+    expect(fs.lstatSync(paths.sharedGuidanceDir).isSymbolicLink()).toBe(true);
+    expect(fs.existsSync(path.join(paths.codex.rulesDir, "agent-setup.rules"))).toBe(true);
+
+    // Real sync takes over cleanly
+    const res = await runSync(paths, { fetcher, which: fakeWhich });
+    expect(res.backupRoot).toBeDefined();
+
+    // Legacy agent-setup.rules retired to backup; vibepack.rules active as regular file
+    expect(fs.existsSync(path.join(paths.codex.rulesDir, "agent-setup.rules"))).toBe(false);
+    expect(fs.existsSync(paths.codex.managedRulesFile)).toBe(true);
+    expect(fs.lstatSync(paths.codex.managedRulesFile).isSymbolicLink()).toBe(false);
+
+    // Bundled skills materialized stably under ~/.config/vibepack/compiled/skills/
+    const crossReviewTarget = fs.readlinkSync(path.join(paths.claude.skillsDir, "cross-review"));
+    expect(crossReviewTarget.startsWith(path.join(paths.compiledDir, "skills"))).toBe(true);
+    expect(fs.existsSync(path.join(paths.claude.skillsDir, "cross-review", "scripts", "peer-review.sh"))).toBe(true);
+    expect(fs.existsSync(path.join(paths.claude.skillsDir, "product-design", "SKILL.md"))).toBe(true);
+    expect(fs.existsSync(path.join(paths.sharedGuidanceDir, "bug-fixes.md"))).toBe(true);
+    expect(fs.readFileSync(path.join(paths.sharedGuidanceDir, "bug-fixes.md"), "utf8")).toContain("Evidence for bug fixes");
+
+    // Doctor passes completely
+    const doc = await runDoctor(paths, { which: fakeWhich, skipCrossReviewModelCheck: true });
+    expect(doc.failed).toBe(0);
   });
 });

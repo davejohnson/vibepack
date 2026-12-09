@@ -1,5 +1,5 @@
 import type { VibepackPaths } from "../paths.js";
-import type { HarnessId, LoadedPack, LockedPack, Lockfile, ManagedState, PinnedMcp } from "../types.js";
+import type { HarnessId, LoadedPack, LockedPack, Lockfile, ManagedState, PinnedMcp, UserConfig } from "../types.js";
 import {
   loadLockfile,
   loadState,
@@ -11,7 +11,7 @@ import { loadPack } from "../packs/loader.js";
 import { composeVibe } from "../packs/composer.js";
 import { resolveMcps, type FetchLike } from "../mcp/resolver.js";
 import { detectHarnesses } from "../harnesses/detect.js";
-import { syncSharedLayer, type SyncAction } from "../harnesses/shared.js";
+import { materializeBundledSkills, syncSharedLayer, type SyncAction } from "../harnesses/shared.js";
 import { syncAgy } from "../harnesses/agy.js";
 import { syncClaude } from "../harnesses/claude.js";
 import { syncCodex } from "../harnesses/codex.js";
@@ -21,6 +21,7 @@ export interface SyncOptions {
   dryRun?: boolean;
   refresh?: boolean;
   offline?: boolean;
+  configOverride?: UserConfig;
   fetcher?: FetchLike;
   which?: (cmd: string) => string | null;
 }
@@ -42,7 +43,7 @@ export async function runSync(paths: VibepackPaths, options?: SyncOptions): Prom
   const refresh = options?.refresh ?? false;
   const offline = options?.offline ?? false;
 
-  const config = loadUserConfig(paths);
+  const config = options?.configOverride ?? loadUserConfig(paths);
   if (!config) {
     throw new Error(`No vibepack config found at ${paths.configFile}. Run \`npx vibepack init\` first.`);
   }
@@ -98,11 +99,17 @@ export async function runSync(paths: VibepackPaths, options?: SyncOptions): Prom
 
   const actions: SyncAction[] = [];
 
-  // 5. Sync shared ~/.agents layer (guidance + skills)
+  // 5. Materialize bundled skills into stable ~/.config/vibepack/compiled/skills so npx cache cleans never break links
+  const materializedVibe = {
+    ...vibe,
+    skills: materializeBundledSkills(paths, vibe.skills, dryRun)
+  };
+
+  // Sync shared ~/.agents layer (guidance + skills)
   const sharedRes = syncSharedLayer(
     paths,
-    vibe.skills,
-    vibe.guidance,
+    materializedVibe.skills,
+    materializedVibe.guidance,
     prevState.sharedSkills,
     prevState.sharedGuidance,
     { backup, dryRun }
@@ -114,15 +121,15 @@ export async function runSync(paths: VibepackPaths, options?: SyncOptions): Prom
 
   for (const harness of activeHarnesses) {
     if (harness === "agy") {
-      const res = syncAgy(paths, vibe, mcpResolution.pinned, prevState.harnesses.agy, { backup, dryRun });
+      const res = syncAgy(paths, materializedVibe, mcpResolution.pinned, prevState.harnesses.agy, { backup, dryRun });
       actions.push(...res.actions);
       nextHarnessesState.agy = res.state;
     } else if (harness === "claude") {
-      const res = syncClaude(paths, vibe, mcpResolution.pinned, prevState.harnesses.claude, { backup, dryRun });
+      const res = syncClaude(paths, materializedVibe, mcpResolution.pinned, prevState.harnesses.claude, { backup, dryRun });
       actions.push(...res.actions);
       nextHarnessesState.claude = res.state;
     } else if (harness === "codex") {
-      const res = syncCodex(paths, vibe, mcpResolution.pinned, prevState.harnesses.codex, { backup, dryRun });
+      const res = syncCodex(paths, materializedVibe, mcpResolution.pinned, prevState.harnesses.codex, { backup, dryRun });
       actions.push(...res.actions);
       nextHarnessesState.codex = res.state;
     }

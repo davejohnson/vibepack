@@ -1,15 +1,290 @@
-import type { LoadedPack, PackManifest } from "../types.js";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import type { GuidanceEntry, LoadedPack, PackManifest, SkillEntry } from "../types.js";
+
+function findPackageRoot(): string {
+  let dir = path.dirname(fileURLToPath(import.meta.url));
+  for (let i = 0; i < 6; i++) {
+    if (fs.existsSync(path.join(dir, "packs")) && fs.existsSync(path.join(dir, "package.json"))) {
+      return dir;
+    }
+    const parent = path.dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+}
+
+export function getBundledPacksDir(): string {
+  return path.join(findPackageRoot(), "packs");
+}
+
+function collectBundledSkills(packName: string, sourcePack: string): SkillEntry[] {
+  const skillsRoot = path.join(getBundledPacksDir(), packName, "skills");
+  if (!fs.existsSync(skillsRoot)) return [];
+  const entries = fs.readdirSync(skillsRoot, { withFileTypes: true });
+  const out: SkillEntry[] = [];
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    const skillDir = path.join(skillsRoot, entry.name);
+    if (fs.existsSync(path.join(skillDir, "SKILL.md"))) {
+      out.push({ name: entry.name, sourceDir: skillDir, sourcePack });
+    }
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function collectBundledGuidance(packName: string, sourcePack: string): GuidanceEntry[] {
+  const guidanceRoot = path.join(getBundledPacksDir(), packName, "guidance");
+  if (!fs.existsSync(guidanceRoot)) return [];
+  const entries = fs.readdirSync(guidanceRoot, { withFileTypes: true });
+  const out: GuidanceEntry[] = [];
+  for (const entry of entries) {
+    if (!entry.isFile()) continue;
+    out.push({
+      relativePath: entry.name,
+      sourcePath: path.join(guidanceRoot, entry.name),
+      sourcePack
+    });
+  }
+  return out.sort((a, b) => a.relativePath.localeCompare(b.relativePath));
+}
+
+const WORKING_AGREEMENTS_RULES = `# Working agreements
+
+Lead with the result, action or blocker and why it matters. Use everyday words.
+Write in plain English, not walls of file paths, inline code spans, or file links.
+Mention a file path only when I need to open, edit, or run that exact file;
+otherwise describe the concept or change in normal words.
+Separate observations from assumptions. Report failures, uncertainty and unverified
+outcomes. Correct overstatements. Keep technical proof in the PR or log unless it
+helps a decision. After approved work, keep the result and link brief.
+
+Continue authorized work. When a decision is needed, ask a natural question,
+identify the action, data, destination, cost or disruption, explain why and what
+happens next. Reuse approval within scope. Make the final response self-contained.
+When stopping, end with the next useful step for this chat and who should take
+it. For completed work, suggest a relevant follow-up if one exists. Otherwise,
+say no further action is needed. Suggest closing a repo chat only when the
+handoff conditions below are met.
+
+## Context and agents
+
+Keep routine searches, edits, tests and GitHub checks in the main chat. Start or
+reassign agents only when I explicitly ask for parallel work or a required
+independent review calls for one. Search likely paths, read relevant sections
+once and batch independent checks.
+
+For code lookups, default to \`rg\`. Find symbol names and line numbers first,
+then read the matching function or block. Use \`ast-grep\` when available for
+structural questions, such as finding calls with a particular argument pattern.
+
+Discover tool names before fetching definitions.
+Extract relevant fields. Aim for 2,000 tokens or less of routine output. Keep
+verbose logs in files and inspect failures before claiming success.
+Give agents a bounded deliverable, relevant evidence, constraints and a stopping
+condition. Prefer fresh context. Collect existing agents’ findings once and
+finish in the main chat. Revisit a required review only for changed evidence,
+unresolved findings or an explicit request.
+Avoid status-only exchanges and repeated checks. Preserve required CI and reviews.
+When waiting for CI or a long command, use one watcher with a long wait.
+Report completion, failure, or a decision I need to make.
+
+## GitHub lookups
+
+- Run \`gh\` commands standalone without piping (\`| jq\`, \`| head\`, \`| tail\`, \`| grep\`,
+  \`| python3\`) or shell chaining. Use \`gh\`'s built-in \`--json\`, \`--jq\`, \`--template\`,
+  and \`--limit\` flags instead. If large output needs filtering, write it to a scratch
+  file and inspect it locally.
+
+## Shared agent setup
+
+- Global agent rules, guidance, skills, MCP servers, and guardrails are managed
+  by \`vibepack\` (\`~/.config/vibepack/config.json\`).
+- Whenever you change global setup, update the pack or \`vibepack\` config rather
+  than only local harness files, run \`vibepack sync\` and \`vibepack doctor\`, and
+  push updates when a remote sync repo is configured. Never commit secrets or
+  machine-local settings.
+
+## Engineering
+
+- For retries, cancellation or concurrent updates, name states, transitions and
+  invariants. Use a state machine when order matters. Reuse workflow machinery.
+  Verify lost claims. Enforce ownership in the renewal or result write. Replay
+  late and duplicate events in meaningful orders, using a small model for complex
+  cases. Verify stored results and exactly-once completion effects.
+
+## Delivery
+
+Never check out a task or feature branch in the main git checkout folder. Keep
+the main checkout on the default branch and create a separate \`git worktree\` for
+any branch work.
+
+Target the default branch. Wait for a dependency to merge or include its commits
+in the same PR. Before each push, list added commits against the default branch
+and confirm all belong to the task. Stop and ask before pushing another session's
+commit. Title and link PRs by the feature and benefit, and format every mentioned
+PR or issue number as a clickable Markdown link. Explain each user-visible
+problem, cause and change. Include affected environments, rollout and measured
+performance where relevant. Link detailed evidence.
+
+Before chat closure, commit and push task changes, link an open or merged PR and
+verify every task worktree is clean, including untracked files. Preserve unrelated
+work. Report blockers and who acts next. Once merged or abandoned, remove the
+task's worktrees and local and remote branches before closure. Leave the main
+checkout on the default branch and fast-forward pull from origin when clean so it
+stays synced after a merge. Protect dirty or active worktrees and other sessions'
+branches and stashes. Ask before deleting unmerged work outside an open PR.
+Explain what would be lost and list anything left behind.
+
+Accept a reported merge. After an authorized merge, report the link and stop.
+A reported merge suffices for task-branch cleanup. Check an ambiguous outcome
+once and report queued auto-merge as queued. Preserve required pre-merge checks,
+requested release validation and independently scheduled reviews.`;
 
 const BUILTIN_MANIFESTS: Record<string, PackManifest> = {
+  "working-agreements": {
+    schemaVersion: 1,
+    name: "working-agreements",
+    version: "0.1.0",
+    description:
+      "Battle-tested working agreements, auto-mode defaults, destructive git/find guardrails, and rg/ast-grep/gh prerequisites.",
+    tags: ["core", "git", "github", "guardrails", "engineering"],
+    compatibility: {
+      harnesses: ["agy", "claude", "codex"]
+    },
+    rules: [
+      {
+        id: "working-agreements",
+        content: WORKING_AGREEMENTS_RULES
+      }
+    ],
+    guardrails: {
+      mode: "auto",
+      allow: [
+        { cmd: ["gh", "pr", ["view", "list", "checks", "diff", "status"]] },
+        { cmd: ["gh", "issue", ["view", "list", "status"]] },
+        { cmd: ["gh", "run", ["view", "list"]] },
+        { cmd: ["gh", "repo", ["view", "list"]] },
+        { cmd: ["gh", "workflow", ["view", "list"]] },
+        { cmd: ["gh", "release", ["view", "list"]] },
+        { cmd: ["gh", "search", ["repos", "issues", "prs", "code"]] },
+        { cmd: ["gh", "auth", "status"] },
+        { cmd: ["git", ["status", "diff", "log", "show", "branch", "rev-parse", "remote", "tag", "ls-files"]] },
+        { cmd: ["git", ["add", "commit", "switch", "checkout", "merge", "worktree", "stash", "fetch", "pull", "push", "clone"]] }
+      ],
+      ask: [
+        { cmd: ["git", "push"], withAnyFlag: ["--force", "-f", "--force-with-lease", "--mirror", "--delete"] },
+        { cmd: ["git", "branch", "-D"] },
+        { cmd: ["git", "stash", ["drop", "clear"]] },
+        { cmd: ["git", "reset", "--hard"] },
+        { cmd: ["git", "clean"] },
+        { cmd: ["find"], withAnyFlag: ["-delete", "-exec", "-execdir", "-ok", "-okdir"] }
+      ]
+    },
+    prerequisites: [
+      {
+        cmd: "rg",
+        required: true,
+        purpose: "Fast, low-token text search",
+        installHint: { macos: "brew install ripgrep", linux: "sudo apt-get install ripgrep" }
+      },
+      {
+        cmd: "ast-grep",
+        required: false,
+        purpose: "Structural AST code lookups",
+        installHint: { macos: "brew install ast-grep", linux: "uv tool install ast-grep-cli" }
+      },
+      {
+        cmd: "gh",
+        required: true,
+        purpose: "Standalone GitHub PR/issue/check lookups",
+        installHint: { macos: "brew install gh", linux: "sudo apt-get install gh" }
+      }
+    ]
+  },
+
+  "web-and-bugs": {
+    schemaVersion: 1,
+    name: "web-and-bugs",
+    version: "0.1.0",
+    description: "Version-pinned fetch MCP (native-aware) plus the full evidence-first bug-fixing protocol.",
+    tags: ["web", "mcp", "debugging"],
+    compatibility: {
+      harnesses: ["agy", "claude", "codex"]
+    },
+    rules: [
+      {
+        id: "web-and-bugs",
+        content: [
+          "## Web lookups & bug fixing",
+          "",
+          "- For public documentation and web lookups, use your built-in web search/fetch tools or the `fetch` MCP tool. Do not fetch web pages via shell commands (`curl`, `wget`, `python3`, `node`, etc.) unless explicitly asked to test raw HTTP requests or headers.",
+          "- For bugs, read `~/.agents/guidance/bug-fixes.md` before runtime edits. Challenge the diagnosis with independent evidence and a counterexample. Observe a failing boundary regression first, check affected paths, retain coverage in required CI and report evidence and gaps."
+        ].join("\n")
+      }
+    ],
+    mcps: [
+      {
+        name: "fetch",
+        transport: "pypi",
+        package: "mcp-server-fetch",
+        version: "latest",
+        skipIfNative: ["web-fetch"],
+        description: "Fetch web pages and docs cleanly as markdown"
+      }
+    ],
+    guardrails: {
+      allowMcp: ["fetch/*"],
+      allowNativeWeb: true
+    },
+    prerequisites: [
+      {
+        cmd: "uvx",
+        required: true,
+        checkNonLoginPath: true,
+        purpose: "Runs version-pinned Python MCP servers like mcp-server-fetch",
+        installHint: {
+          macos: "brew install uv",
+          linux: "curl -LsSf https://astral.sh/uv/install.sh | sh"
+        }
+      }
+    ]
+  },
+
+  "cross-review": {
+    schemaVersion: 1,
+    name: "cross-review",
+    version: "0.1.0",
+    description:
+      "Multi-model peer review skill: let Claude Code, Codex, and Antigravity review each other's work with live model checks.",
+    tags: ["review", "multi-model", "skills"],
+    compatibility: {
+      harnesses: ["agy", "claude", "codex"]
+    }
+  },
+
+  "product-design": {
+    schemaVersion: 1,
+    name: "product-design",
+    version: "0.1.0",
+    description:
+      "Human-facing product design skill covering user intent, information hierarchy, UI copy, and post-implementation review.",
+    tags: ["design", "ui", "skills"],
+    compatibility: {
+      harnesses: ["agy", "claude", "codex"]
+    }
+  },
+
+  // Granular packs remain available for users who want a minimal subset
   "safe-git-github": {
     schemaVersion: 1,
     name: "safe-git-github",
     version: "0.1.0",
-    description: "Auto-mode defaults, destructive git guardrails, read-only GitHub CLI rules, and clean worktree/PR hygiene.",
+    description: "Minimal pack: auto-mode defaults, destructive git guardrails, and standalone gh rules.",
     tags: ["git", "github", "guardrails"],
-    compatibility: {
-      harnesses: ["agy", "claude", "codex"]
-    },
+    compatibility: { harnesses: ["agy", "claude", "codex"] },
     rules: [
       {
         id: "safe-git-github",
@@ -18,7 +293,7 @@ const BUILTIN_MANIFESTS: Record<string, PackManifest> = {
           "",
           "- Keep the main git checkout on the default branch; use a separate `git worktree` for feature or task branches.",
           "- Run `gh` commands standalone without shell piping; use `--json`, `--jq`, `--template`, and `--limit` instead.",
-          "- Before pushing, list commits ahead of the default branch and confirm all belong to the current task. Never force-push or delete unmerged work without explicit approval."
+          "- Before pushing, list commits ahead of the default branch and confirm all belong to the current task."
         ].join("\n")
       }
     ],
@@ -49,10 +324,7 @@ const BUILTIN_MANIFESTS: Record<string, PackManifest> = {
         cmd: "gh",
         required: true,
         purpose: "Standalone GitHub PR/issue/check lookups",
-        installHint: {
-          macos: "brew install gh",
-          linux: "sudo apt-get install gh"
-        }
+        installHint: { macos: "brew install gh", linux: "sudo apt-get install gh" }
       }
     ]
   },
@@ -61,11 +333,9 @@ const BUILTIN_MANIFESTS: Record<string, PackManifest> = {
     schemaVersion: 1,
     name: "code-search-verify",
     version: "0.1.0",
-    description: "Fast low-token code search (rg, ast-grep) and destructive find guardrails.",
+    description: "Minimal pack: fast low-token code search (rg, ast-grep) and destructive find guardrails.",
     tags: ["search", "verification"],
-    compatibility: {
-      harnesses: ["agy", "claude", "codex"]
-    },
+    compatibility: { harnesses: ["agy", "claude", "codex"] },
     rules: [
       {
         id: "code-search-verify",
@@ -73,104 +343,35 @@ const BUILTIN_MANIFESTS: Record<string, PackManifest> = {
           "## Code search & verification",
           "",
           "- Default to `rg` for code lookups: find symbol names and line numbers first, then read only the matching block.",
-          "- Use `ast-grep` when available for structural queries.",
-          "- Keep routine tool output concise and inspect test or build failures directly before claiming success."
+          "- Use `ast-grep` when available for structural queries."
         ].join("\n")
       }
     ],
     guardrails: {
-      ask: [
-        { cmd: ["find"], withAnyFlag: ["-delete", "-exec", "-execdir", "-ok", "-okdir"] }
-      ]
+      ask: [{ cmd: ["find"], withAnyFlag: ["-delete", "-exec", "-execdir", "-ok", "-okdir"] }]
     },
     prerequisites: [
       {
         cmd: "rg",
         required: true,
         purpose: "Fast, low-token text search",
-        installHint: {
-          macos: "brew install ripgrep",
-          linux: "sudo apt-get install ripgrep"
-        }
+        installHint: { macos: "brew install ripgrep", linux: "sudo apt-get install ripgrep" }
       },
       {
         cmd: "ast-grep",
         required: false,
         purpose: "Structural AST code search",
-        installHint: {
-          macos: "brew install ast-grep",
-          linux: "uv tool install ast-grep-cli"
-        }
-      }
-    ]
-  },
-
-  "web-and-bugs": {
-    schemaVersion: 1,
-    name: "web-and-bugs",
-    version: "0.1.0",
-    description: "Version-pinned fetch MCP (native-aware) plus evidence-first bug-fixing guidance.",
-    tags: ["web", "mcp", "debugging"],
-    compatibility: {
-      harnesses: ["agy", "claude", "codex"]
-    },
-    rules: [
-      {
-        id: "web-and-bugs",
-        content: [
-          "## Web lookups & bug fixing",
-          "",
-          "- Use built-in web search/fetch tools or the `fetch` MCP server for public documentation lookups instead of shell `curl`/`wget`.",
-          "- For bugs, read `~/.agents/guidance/bug-fixes.md` before runtime edits: challenge the diagnosis with independent evidence, reproduce a failing boundary regression first, and verify affected paths."
-        ].join("\n")
-      }
-    ],
-    guidance: [
-      {
-        relativePath: "bug-fixes.md",
-        content: [
-          "# Bug Fixing Protocol",
-          "",
-          "1. **Gather independent evidence before editing runtime code.** Reproduce the issue and confirm the mechanism rather than guessing from a single symptom.",
-          "2. **Challenge your hypothesis.** Look for a counterexample or alternative root cause before committing to a fix.",
-          "3. **Write a failing boundary regression test first.** Observe it fail for the right reason, apply the minimal fix, and verify the regression passes.",
-          "4. **Check adjacent paths and report gaps.** Call out anything you could not verify directly."
-        ].join("\n")
-      }
-    ],
-    mcps: [
-      {
-        name: "fetch",
-        transport: "pypi",
-        package: "mcp-server-fetch",
-        version: "latest",
-        skipIfNative: ["web-fetch"],
-        description: "Fetch web pages and docs cleanly as markdown"
-      }
-    ],
-    guardrails: {
-      allowMcp: ["fetch/*"],
-      allowNativeWeb: true
-    },
-    prerequisites: [
-      {
-        cmd: "uvx",
-        required: true,
-        checkNonLoginPath: true,
-        purpose: "Runs version-pinned Python MCP servers like mcp-server-fetch",
-        installHint: {
-          macos: "brew install uv",
-          linux: "curl -LsSf https://astral.sh/uv/install.sh | sh"
-        }
+        installHint: { macos: "brew install ast-grep", linux: "uv tool install ast-grep-cli" }
       }
     ]
   }
 };
 
 export const DEFAULT_BUILTIN_PACKS = [
-  "builtin:safe-git-github",
-  "builtin:code-search-verify",
-  "builtin:web-and-bugs"
+  "builtin:working-agreements",
+  "builtin:web-and-bugs",
+  "builtin:cross-review",
+  "builtin:product-design"
 ] as const;
 
 export function listBuiltinPacks(): PackManifest[] {
@@ -184,25 +385,28 @@ export function loadBuiltinPack(name: string): LoadedPack {
     throw new Error(`Unknown built-in pack "${name}". Available built-ins: ${available}`);
   }
 
+  const sourcePack = `builtin:${manifest.name}`;
   const rules = (manifest.rules ?? []).map((r, idx) => ({
     id: r.id ?? `${manifest.name}-${idx}`,
     content: r.content ?? "",
     harnesses: r.harnesses
   }));
 
-  const guidance = (manifest.guidance ?? []).map((g) => ({
+  const skills = collectBundledSkills(manifest.name, sourcePack);
+  const bundledGuidance = collectBundledGuidance(manifest.name, sourcePack);
+  const inlineGuidance = (manifest.guidance ?? []).map((g) => ({
     relativePath: g.relativePath,
     content: g.content,
-    sourcePack: `builtin:${manifest.name}`
+    sourcePack
   }));
 
   return {
-    id: `builtin:${manifest.name}`,
-    source: `builtin:${manifest.name}`,
+    id: sourcePack,
+    source: sourcePack,
     manifest,
     rules,
-    skills: [],
-    guidance,
+    skills,
+    guidance: [...bundledGuidance, ...inlineGuidance],
     mcps: manifest.mcps ?? [],
     guardrails: manifest.guardrails,
     prerequisites: manifest.prerequisites ?? []

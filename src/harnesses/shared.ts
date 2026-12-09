@@ -146,6 +146,36 @@ export function syncSkillsDir(
   };
 }
 
+export function syncDirectoryCopy(
+  srcDir: string,
+  dstDir: string,
+  dryRun: boolean
+): void {
+  if (dryRun) return;
+  fs.rmSync(dstDir, { recursive: true, force: true });
+  ensureDir(path.dirname(dstDir));
+  fs.cpSync(srcDir, dstDir, { recursive: true, preserveTimestamps: true });
+}
+
+export function materializeBundledSkills(
+  paths: VibepackPaths,
+  skills: SkillEntry[],
+  dryRun: boolean
+): SkillEntry[] {
+  const compiledSkillsRoot = path.join(paths.compiledDir, "skills");
+  return skills.map((skill) => {
+    if (!skill.sourcePack.startsWith("builtin:")) {
+      return skill;
+    }
+    const stableDir = path.join(compiledSkillsRoot, skill.name);
+    syncDirectoryCopy(skill.sourceDir, stableDir, dryRun);
+    return {
+      ...skill,
+      sourceDir: stableDir
+    };
+  });
+}
+
 export function syncSharedLayer(
   paths: VibepackPaths,
   skills: SkillEntry[],
@@ -157,8 +187,9 @@ export function syncSharedLayer(
   const actions: SyncAction[] = [];
   const syncOpts = { homeDir: paths.homeDir, backup: opts.backup, dryRun: opts.dryRun };
 
-  // Handle legacy ~/.agents/guidance symlink by replacing cleanly if needed
-  if (isSymlink(paths.sharedGuidanceDir)) {
+  // Handle legacy ~/.agents/guidance symlink (e.g. from agent-setup) by replacing cleanly
+  const hadLegacyGuidanceSymlink = isSymlink(paths.sharedGuidanceDir);
+  if (hadLegacyGuidanceSymlink) {
     const backed = backupPath(paths.sharedGuidanceDir, paths.homeDir, opts.backup, opts.dryRun);
     actions.push({
       target: paths.sharedGuidanceDir,
@@ -173,10 +204,26 @@ export function syncSharedLayer(
   for (const entry of guidance) {
     desiredGuidance.add(entry.relativePath);
     const dst = path.join(paths.sharedGuidanceDir, entry.relativePath);
-    if (entry.sourcePath) {
+    const content =
+      entry.content !== undefined
+        ? `${entry.content.trimEnd()}\n`
+        : entry.sourcePath && entry.sourcePack.startsWith("builtin:")
+          ? fs.readFileSync(entry.sourcePath, "utf8")
+          : undefined;
+
+    if (hadLegacyGuidanceSymlink && opts.dryRun) {
+      actions.push({
+        target: dst,
+        action: "create",
+        detail: content !== undefined ? `write ${dst}` : `link ${dst} -> ${entry.sourcePath}`
+      });
+      continue;
+    }
+
+    if (content !== undefined) {
+      actions.push(...syncRegularFile(dst, content, syncOpts));
+    } else if (entry.sourcePath) {
       actions.push(...syncSymlink(entry.sourcePath, dst, syncOpts));
-    } else if (entry.content !== undefined) {
-      actions.push(...syncRegularFile(dst, `${entry.content.trimEnd()}\n`, syncOpts));
     }
   }
 

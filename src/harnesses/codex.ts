@@ -5,7 +5,7 @@ import type { ComposedVibe, HarnessManagedState, PinnedMcp } from "../types.js";
 import { compileMcpLauncher, shouldInstallMcpForHarness, type CompiledMcpLauncher } from "../mcp/resolver.js";
 import { parseCodexMcpServer, upsertCodexConfigToml } from "../mcp/toml.js";
 import { compileCodexRules } from "../permissions/compiler.js";
-import { isSymlink, writeFileAtomic, type BackupTracker } from "../utils/fs.js";
+import { backupPath, isSymlink, pathExists, writeFileAtomic, type BackupTracker } from "../utils/fs.js";
 import type { DoctorCheckResult } from "./agy.js";
 import { syncRegularFile, syncSymlink, type SyncAction } from "./shared.js";
 
@@ -33,6 +33,17 @@ export function syncCodex(
   // 3. Guardrail rules -> regular file at ~/.codex/rules/vibepack.rules (Codex ignores symlinks!)
   const compiledRulesText = compileCodexRules(vibe.guardrails);
   actions.push(...syncRegularFile(paths.codex.managedRulesFile, compiledRulesText, syncOpts));
+
+  // Retiring legacy agent-setup.rules so Codex doesn't evaluate duplicate rules
+  const legacyAgentSetupRules = path.join(paths.codex.rulesDir, "agent-setup.rules");
+  if (pathExists(legacyAgentSetupRules)) {
+    const backed = backupPath(legacyAgentSetupRules, paths.homeDir, opts.backup, opts.dryRun);
+    actions.push({
+      target: legacyAgentSetupRules,
+      action: "backup",
+      detail: `retire legacy ${legacyAgentSetupRules} -> ${backed}`
+    });
+  }
 
   // 4. MCPs -> surgical upsert into ~/.codex/config.toml (preserves unmanaged servers & tool approvals)
   const targetMcps = pinnedMcps.filter((m) => shouldInstallMcpForHarness(m, "codex"));

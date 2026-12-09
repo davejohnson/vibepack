@@ -26,7 +26,11 @@ export interface DoctorReport {
 
 export async function runDoctor(
   paths: VibepackPaths,
-  options?: { which?: (cmd: string, envPath?: string) => string | null; env?: NodeJS.ProcessEnv }
+  options?: {
+    which?: (cmd: string, envPath?: string) => string | null;
+    env?: NodeJS.ProcessEnv;
+    skipCrossReviewModelCheck?: boolean;
+  }
 ): Promise<DoctorReport> {
   const findBin = options?.which ?? whichCommand;
   const env = options?.env ?? process.env;
@@ -171,6 +175,39 @@ export async function runDoctor(
       sections.push({ title: "Claude Code", checks: checkClaude(paths, vibe, mcpResolution.pinned) });
     } else if (det.id === "codex") {
       sections.push({ title: "Codex", checks: checkCodex(paths, vibe, mcpResolution.pinned) });
+    }
+  }
+
+  // 6. Cross-review live model check (when cross-review skill is installed)
+  const peerReviewScript = path.join(paths.sharedSkillsDir, "cross-review", "scripts", "peer-review.sh");
+  if (!options?.skipCrossReviewModelCheck && fs.existsSync(peerReviewScript)) {
+    const modelRes = runCommand(peerReviewScript, ["--check-models"], { timeoutMs: 20_000 });
+    if (modelRes.ok) {
+      sections.push({
+        title: "Cross-review models",
+        checks: [{ status: "pass", message: "review level models are all offered by the installed CLIs" }]
+      });
+    } else {
+      const combined = [modelRes.stdout, modelRes.stderr].filter(Boolean).join("\n");
+      const warnLines = combined
+        .split("\n")
+        .map((l) => l.trim())
+        .filter((l) => l.startsWith("outdated:") || l.startsWith("aging:"));
+      sections.push({
+        title: "Cross-review models",
+        checks:
+          warnLines.length > 0
+            ? warnLines.map((line) => ({
+                status: "warn" as const,
+                message: `${line} (see: peer-review.sh --list-models)`
+              }))
+            : [
+                {
+                  status: "warn",
+                  message: `could not verify cross-review models (${combined.split("\n")[0] || "non-zero exit"})`
+                }
+              ]
+      });
     }
   }
 
