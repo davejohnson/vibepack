@@ -4,13 +4,37 @@
   "description": "Portable vibe packs, version-pinned MCP servers, and auto-mode guardrails across Antigravity, Claude Code, and Codex.",
   "type": "module",
   "license": "MIT",
+  "author": "Dave Johnson",
+  "homepage": "https://github.com/davejohnson/vibepack#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/davejohnson/vibepack.git"
+  },
+  "bugs": {
+    "url": "https://github.com/davejohnson/vibepack/issues"
+  },
+  "keywords": [
+    "ai",
+    "agents",
+    "mcp",
+    "claude-code",
+    "codex",
+    "antigravity",
+    "skills",
+    "agents-md",
+    "vibepack"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "bin": {
     "vibepack": "./dist/cli.js"
   },
   "files": [
     "dist",
     "packs",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "engines": {
     "node": ">=20.0.0"
