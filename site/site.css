@@ -1,0 +1,307 @@
+/* Direction: a cardboard carton with labels stuck on it.
+   Kraft board for the page, white label stock for anything you read closely,
+   carton-print condensed type for headings, packing-tape blue for actions. */
+
+@font-face {
+  font-family: "Archivo";
+  src: url("fonts/archivo.woff2") format("woff2");
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Plex Mono";
+  src: url("fonts/plex-mono.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+
+:root {
+  --board: #c8a273;
+  --board-shade: #b38c5c;
+  --ink: #15110b;
+  --ink-on-board: #3a2810;
+  --label: #fcfcf9;
+  --label-rule: #15110b;
+  --label-quiet: #575349;
+  --tape: #1235c4;
+  --tape-press: #0c2798;
+  --focus: #1235c4;
+  --shadow: 58 40 16;
+  color-scheme: light;
+  --edge: clamp(1.25rem, 4vw, 4rem);
+  --sans: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --mono: "Plex Mono", ui-monospace, Menlo, monospace;
+}
+
+/* Night: the same carton with the lights off. The board goes dark, the print
+   turns kraft-coloured, and labels become a lighter board tone, not glaring white.
+   Follows the system setting unless the visitor picks one with the header button. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --board: #1c150d;
+    --board-shade: #3b2e1f;
+    --ink: #f1e0c3;
+    --ink-on-board: #cdb18b;
+    --label: #30261a;
+    --label-rule: #a39075;
+    --label-quiet: #b9a98f;
+    --tape: #2d52e3;
+    --tape-press: #4467f0;
+    --focus: #a9b9ff;
+    --shadow: 0 0 0;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --board: #1c150d;
+  --board-shade: #3b2e1f;
+  --ink: #f1e0c3;
+  --ink-on-board: #cdb18b;
+  --label: #30261a;
+  --label-rule: #a39075;
+  --label-quiet: #b9a98f;
+  --tape: #2d52e3;
+  --tape-press: #4467f0;
+  --focus: #a9b9ff;
+  --shadow: 0 0 0;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+body {
+  margin: 0;
+  background: var(--board);
+  color: var(--ink);
+  font: 400 1.0625rem/1.5 var(--sans);
+  font-stretch: 100%;
+}
+::selection { background: var(--tape); color: #fff; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; border-radius: 2px; }
+
+a { color: inherit; text-decoration-thickness: 0.09em; text-underline-offset: 0.2em; }
+a:hover { text-decoration-thickness: 0.18em; }
+p { margin: 0; }
+code { font-family: var(--mono); font-size: 0.92em; }
+
+h1, h2, h3 { margin: 0; text-wrap: balance; }
+
+/* Carton print: heavy and narrow, the way a box is stencilled. */
+h1, .sheet-head h2, .follow h2, .mark {
+  font-stretch: 62%;
+  font-weight: 800;
+  text-transform: uppercase;
+  line-height: 0.94;
+  letter-spacing: -0.005em;
+}
+
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem 2rem;
+  padding: 1.5rem var(--edge) 0;
+}
+.mark { font-size: 1.75rem; text-decoration: none; }
+.top nav { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 1.75rem; font-weight: 500; }
+.top nav a { padding: 0.35rem 0; }
+.theme {
+  border: 2px solid var(--ink);
+  border-radius: 3px;
+  background: none;
+  color: inherit;
+  font: 600 0.9375rem/1 var(--sans);
+  padding: 0.4rem 0.7rem;
+  cursor: pointer;
+}
+.theme:hover { background: var(--ink); color: var(--board); }
+.theme[hidden] { display: none; }
+
+main { padding: 0 var(--edge); }
+
+/* Lead: print on the board to the left, the shipping label to the right. */
+.lead {
+  display: grid;
+  grid-template-columns: minmax(0, 2.1fr) minmax(17rem, 1fr);
+  gap: clamp(2rem, 4vw, 4rem);
+  align-items: center;
+  padding: clamp(2.5rem, 7vw, 6rem) 0 clamp(3rem, 6vw, 5rem);
+}
+h1 { font-size: clamp(2.75rem, 7.2vw, 6.25rem); max-width: 17ch; }
+.pitch > p { max-width: 34rem; margin-top: 1.75rem; color: var(--ink-on-board); font-size: 1.1875rem; }
+.pitch > p.try { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.25rem; font-size: 1rem; max-width: none; }
+.aside { color: var(--ink-on-board); }
+
+/* A command is a strip of label stock with the action on its end. */
+.cmd {
+  display: inline-flex;
+  max-width: 100%;
+  background: var(--label);
+  border-radius: 3px;
+  box-shadow: 0 1px 2px rgb(var(--shadow) / 0.35);
+  overflow: hidden;
+}
+.cmd code {
+  padding: 0.6rem 0.9rem;
+  font-size: 0.9375rem;
+  line-height: 1.4;
+  color: var(--ink);
+  overflow-x: auto;
+  white-space: nowrap;
+}
+.cmd button {
+  flex: none;
+  min-width: 4.25rem;
+  border: 0;
+  padding: 0 0.9rem;
+  background: var(--tape);
+  color: #fff;
+  font: 600 0.875rem/1 var(--sans);
+  cursor: pointer;
+}
+.cmd button:hover { background: var(--tape-press); }
+.cmd button:focus-visible { outline-offset: -4px; outline-color: #fff; }
+
+/* The shipping label. */
+.label {
+  background: var(--label);
+  border-radius: 6px;
+  box-shadow: 0 2px 3px rgb(var(--shadow) / 0.3), 0 14px 28px -14px rgb(var(--shadow) / 0.55);
+  transform: rotate(1.2deg);
+  font-size: 1rem;
+}
+.label > * { padding: 1.1rem 1.35rem; }
+.label h2 { font-size: 0.875rem; font-weight: 600; color: var(--label-quiet); margin-bottom: 0.3rem; }
+.label .from { border-bottom: 2px solid var(--label-rule); }
+.label .from p { font-weight: 600; line-height: 1.35; }
+.label .from code { font-weight: 400; font-size: 0.8125rem; overflow-wrap: anywhere; }
+.label ul { list-style: none; margin: 0; padding: 0; }
+.label li { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
+.label li b { font-stretch: 75%; font-weight: 800; font-size: 1.9rem; line-height: 1.12; }
+.label li code { color: var(--label-quiet); }
+.label .handling { border-top: 2px solid var(--label-rule); font-size: 0.9375rem; line-height: 1.4; }
+
+/* The packing list: one big sheet of label stock. */
+.sheet {
+  background: var(--label);
+  border-radius: 6px;
+  box-shadow: 0 2px 3px rgb(var(--shadow) / 0.3), 0 18px 34px -18px rgb(var(--shadow) / 0.55);
+  padding: clamp(1.25rem, 3vw, 2.5rem);
+  scroll-margin-top: 1rem;
+}
+.sheet-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
+  gap: 1rem 3rem;
+  align-items: end;
+  padding-bottom: 1.5rem;
+  border-bottom: 3px solid var(--label-rule);
+}
+.sheet-head h2 { font-size: clamp(2.25rem, 5vw, 4rem); }
+.sheet-head p { max-width: 36rem; color: var(--label-quiet); }
+
+table { width: 100%; border-collapse: collapse; }
+thead th {
+  text-align: left;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--label-quiet);
+  padding: 0.75rem 1.5rem 0.75rem 0;
+}
+tbody tr { border-top: 1px solid var(--label-rule); }
+tbody th, tbody td { text-align: left; vertical-align: top; padding: 1.25rem 1.5rem 1.4rem 0; font-weight: 400; }
+tbody th { width: 30%; }
+tbody td.num { width: 6rem; }
+tbody td:last-child, thead th:last-child { padding-right: 0; }
+.pack-name { display: block; font-stretch: 75%; font-weight: 800; font-size: 1.5rem; line-height: 1.1; }
+.pack-desc { display: block; margin-top: 0.45rem; font-size: 0.9375rem; line-height: 1.4; color: var(--label-quiet); }
+.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+dl { margin: 0; display: grid; gap: 0.3rem; }
+dl div { display: grid; grid-template-columns: 6.75rem minmax(0, 1fr); gap: 0.75rem; }
+dt { color: var(--label-quiet); font-size: 0.9375rem; }
+dd { margin: 0; overflow-wrap: anywhere; }
+.get { margin-top: 0.5rem; align-items: center; }
+.get .cmd { box-shadow: none; outline: 1px solid var(--label-rule); outline-offset: -1px; }
+
+/* Following: a real sequence, so it is numbered. */
+.follow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
+  gap: 2rem clamp(2rem, 5vw, 5rem);
+  padding: clamp(4rem, 9vw, 7.5rem) 0 0;
+  scroll-margin-top: 1rem;
+}
+.follow h2 { font-size: clamp(2.25rem, 5vw, 4rem); }
+.follow-intro p { margin-top: 1.25rem; max-width: 27rem; color: var(--ink-on-board); }
+.follow-intro .caution { color: var(--ink); font-weight: 600; }
+.follow ol { list-style: none; margin: 0; padding: 0; counter-reset: step; }
+.follow li {
+  counter-increment: step;
+  display: grid;
+  grid-template-columns: 3.25rem minmax(0, 1fr);
+  column-gap: 1rem;
+  padding: 1.4rem 0 1.6rem;
+  border-top: 2px solid var(--ink);
+}
+.follow li::before {
+  content: counter(step);
+  grid-row: 1 / span 3;
+  font-stretch: 62%;
+  font-weight: 800;
+  font-size: 3.5rem;
+  line-height: 0.85;
+}
+.follow li > * { grid-column: 2; }
+.follow h3 { font-size: 1.25rem; font-weight: 700; margin-bottom: 0.7rem; }
+.follow li p { margin-top: 0.7rem; color: var(--ink-on-board); max-width: 32rem; }
+.follow li .cmd { justify-self: start; }
+.follow li p + .cmd { margin-top: 0.7rem; }
+
+.publish { padding-bottom: clamp(3rem, 6vw, 5rem); }
+.follow li p.first { margin-top: 0; }
+.parts {
+  margin-top: 1.1rem;
+  padding: 0.4rem 1.25rem;
+  background: var(--label);
+  border-radius: 4px;
+  box-shadow: 0 1px 2px rgb(var(--shadow) / 0.35);
+  gap: 0;
+}
+.parts div { grid-template-columns: 8.5rem minmax(0, 1fr); padding: 0.8rem 0; }
+.parts div + div { border-top: 1px solid var(--label-rule); }
+.parts dt { color: var(--ink); }
+.parts dd { font-size: 0.9688rem; line-height: 1.45; }
+.community { margin-top: clamp(4rem, 9vw, 7.5rem); }
+
+footer {
+  padding: 1.25rem var(--edge) 2rem;
+  border-top: 2px solid var(--board-shade);
+  color: var(--ink-on-board);
+  font-size: 0.9375rem;
+}
+
+@media (max-width: 60rem) {
+  .lead, .follow, .sheet-head { grid-template-columns: minmax(0, 1fr); }
+  .lead { align-items: start; }
+  .label { max-width: 26rem; transform: rotate(0.8deg); }
+
+  /* The list becomes one block per pack. */
+  thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  table, tbody, tr, tbody th, tbody td { display: block; width: auto; }
+  tbody tr { padding: 1.25rem 0 1.4rem; }
+  tbody th, tbody td { padding: 0; }
+  tbody td { margin-top: 0.9rem; }
+  .num::before { content: attr(data-label) " "; color: var(--label-quiet); font-size: 0.9375rem; margin-right: 0.5rem; }
+}
+
+@media (max-width: 30rem) {
+  dl div, .parts div { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  dl { gap: 0.6rem; }
+  .cmd code { font-size: 0.8125rem; padding-inline: 0.7rem; }
+  .follow li { grid-template-columns: 2.25rem minmax(0, 1fr); }
+  .follow li::before { font-size: 2.6rem; }
+}
