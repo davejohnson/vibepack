@@ -117,8 +117,8 @@ permissions to what the pack really needs.
 ## Try it, then share it
 
 \`\`\`bash
-npx vibepack add "local:$(pwd)"   # try it on your own machine
-npx vibepack publish              # check it and get the line people use to follow it
+npx vibepack add .       # try it on your own machine
+npx vibepack publish     # check it and get the line people use to follow it
 \`\`\`
 `;
 }
@@ -212,7 +212,7 @@ export function formatNewReport(result: NewPackResult): string {
       ? "It is yours to change. Credit the original and check its licence before you publish. Then:"
       : "Edit or delete the examples, then:",
     `  cd ${name}`,
-    `  npx vibepack add "local:${result.dir}"   (try it on your own machine)`,
+    "  npx vibepack add .     (try it on your own machine)",
     "  npx vibepack publish   (check it and get the line people use to follow it)",
     ...(result.gitInitialized ? [] : ["", "git was not available, so the folder is not a repository yet."])
   ].join("\n");
