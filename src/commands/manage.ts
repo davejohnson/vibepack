@@ -1,3 +1,4 @@
+import path from "node:path";
 import type { VibepackPaths } from "../paths.js";
 import type { McpSpec, ProfileOverride, UserConfig } from "../types.js";
 import {
@@ -22,14 +23,32 @@ import { detectHarnesses } from "../harnesses/detect.js";
 import { resolveMcps, shouldInstallMcpForHarness, type FetchLike } from "../mcp/resolver.js";
 import { formatSyncReport, runSync } from "./sync.js";
 
-function normalizePackRef(ref: string): string {
-  if (ref.startsWith("builtin:") || ref.startsWith("local:") || ref.startsWith("gh:")) {
+/**
+ * A local pack is stored in config and read again by later commands run from
+ * any folder, so a path relative to the current folder is made absolute here.
+ * Paths starting with ~ are kept as written so they stay portable across machines.
+ */
+function absoluteLocalRef(rawPath: string): string {
+  if (rawPath === "~" || rawPath.startsWith("~/")) return `local:${rawPath}`;
+  return `local:${path.resolve(rawPath)}`;
+}
+
+export function normalizePackRef(ref: string): string {
+  if (ref.startsWith("local:")) return absoluteLocalRef(ref.slice("local:".length));
+  if (ref.startsWith("builtin:") || ref.startsWith("gh:")) {
     return ref;
   }
   const builtins = new Set(listBuiltinPacks().map((b) => b.name));
   if (builtins.has(ref)) return `builtin:${ref}`;
-  if (ref.startsWith("/") || ref.startsWith("./") || ref.startsWith("../") || ref.startsWith("~")) {
-    return `local:${ref}`;
+  if (
+    ref === "." ||
+    ref === ".." ||
+    ref.startsWith("/") ||
+    ref.startsWith("./") ||
+    ref.startsWith("../") ||
+    ref.startsWith("~")
+  ) {
+    return absoluteLocalRef(ref);
   }
   if (/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(@.+)?$/.test(ref)) {
     return `gh:${ref}`;

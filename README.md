@@ -5,7 +5,7 @@ Portable vibe packs, version-pinned MCP servers, and auto-mode guardrails across
 ## Why vibepack
 
 - **Lockstep, version-pinned MCPs across every harness**: Declare an MCP once (`--npm`, `--pypi`, `--url`, or `--cmd`), pin exact versions in `vibepack.lock.json`, write native entries into Antigravity, Claude Code, and Codex, and bump them together with `npx vibepack update`.
-- **Built-in battle-tested packs**: Ships out of the box with `builtin:working-agreements`, `builtin:web-and-bugs` (pinned `fetch` MCP + full evidence-first bug-fixing protocol), `builtin:cross-review` (multi-model peer review with live model checks), and `builtin:product-design`.
+- **Built-in battle-tested packs**: Ships out of the box with `builtin:working-agreements`, `builtin:web-and-bugs` (pinned `fetch` MCP + full evidence-first bug-fixing protocol), `builtin:cross-review` (multi-model peer review with live model checks), and `builtin:product-design` (flow and hierarchy, plus a visual-design skill so new sites do not all look machine-made).
 - **Auto mode + lightweight guardrails**: Defaults every installed harness to `auto` mode while enforcing explicit safety prompts (`ask`) for destructive git/find commands—without touching local secrets, unmanaged MCPs, or Claude’s local `autoMode` rules.
 - **One-command multi-machine sync & profiles**: Push and pull `config.json` + `vibepack.lock.json` via a private GitHub repo, with optional named profiles (e.g. `mac` vs `spark`) that share common packs/rules while customizing machine-specific MCPs, rules, or packs.
 

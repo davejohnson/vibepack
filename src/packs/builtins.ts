@@ -269,9 +269,9 @@ const BUILTIN_MANIFESTS: Record<string, PackManifest> = {
   "product-design": {
     schemaVersion: 1,
     name: "product-design",
-    version: "0.1.0",
+    version: "0.2.0",
     description:
-      "Human-facing product design skill covering user intent, information hierarchy, UI copy, and post-implementation review.",
+      "Design skills: product-design for user intent, information hierarchy, UI copy and review, plus visual-design for giving sites a deliberate look instead of the generic AI-made default.",
     tags: ["design", "ui", "skills"],
     compatibility: {
       harnesses: ["agy", "claude", "codex"]

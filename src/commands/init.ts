@@ -4,6 +4,7 @@ import { DEFAULT_BUILTIN_PACKS } from "../packs/builtins.js";
 import { assertValidProfileName } from "../profiles.js";
 import { detectHarnesses } from "../harnesses/detect.js";
 import { formatSyncReport, runSync } from "./sync.js";
+import { normalizePackRef } from "./manage.js";
 
 export interface InitOptions {
   packs?: string[];
@@ -26,7 +27,9 @@ export async function runInit(paths: VibepackPaths, options?: InitOptions): Prom
   const installed = detections.filter((d) => d.installed).map((d) => d.id);
 
   const packs =
-    options?.packs && options.packs.length > 0 ? options.packs : [...DEFAULT_BUILTIN_PACKS];
+    options?.packs && options.packs.length > 0
+      ? options.packs.map(normalizePackRef)
+      : [...DEFAULT_BUILTIN_PACKS];
   const config = createDefaultConfig(packs);
   if (options?.remoteRepo) {
     config.remote = { repo: options.remoteRepo };
