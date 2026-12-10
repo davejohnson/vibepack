@@ -69,8 +69,12 @@ export interface GuardrailPolicy {
   deny?: CommandGuardrail[];
   /** Trusted command/tool exceptions that classifiers or sandboxes may snag on */
   allow?: CommandGuardrail[];
-  /** Trusted MCP tool wildcards (e.g. "fetch/*") */
+  /** Trusted MCP tool wildcards (e.g. "fetch/*", "hypervibe/*") */
   allowMcp?: string[];
+  /** MCP tool patterns that should always prompt (overrides allowMcp; e.g. "hypervibe/hv_deploy") */
+  askMcp?: string[];
+  /** MCP tool patterns that should be hard-blocked */
+  denyMcp?: string[];
   /** Allow native web search/fetch tools where supported */
   allowNativeWeb?: boolean;
 }
@@ -250,6 +254,8 @@ export interface ComposedVibe {
   skills: SkillEntry[];
   guidance: GuidanceEntry[];
   mcps: McpSpec[];
-  guardrails: Required<Pick<GuardrailPolicy, "mode" | "allow" | "ask" | "deny" | "allowMcp" | "allowNativeWeb">>;
+  guardrails: Required<
+    Pick<GuardrailPolicy, "mode" | "allow" | "ask" | "deny" | "allowMcp" | "askMcp" | "denyMcp" | "allowNativeWeb">
+  >;
   prerequisites: PrerequisiteSpec[];
 }

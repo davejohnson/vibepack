@@ -61,6 +61,8 @@ function mergeGuardrails(
     ask: [...(base.ask ?? []), ...(override.ask ?? [])],
     deny: [...(base.deny ?? []), ...(override.deny ?? [])],
     allowMcp: Array.from(new Set([...(base.allowMcp ?? []), ...(override.allowMcp ?? [])])),
+    askMcp: Array.from(new Set([...(base.askMcp ?? []), ...(override.askMcp ?? [])])),
+    denyMcp: Array.from(new Set([...(base.denyMcp ?? []), ...(override.denyMcp ?? [])])),
     allowNativeWeb:
       override.allowNativeWeb !== undefined ? override.allowNativeWeb : base.allowNativeWeb
   };

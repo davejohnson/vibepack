@@ -131,16 +131,17 @@ performance where relevant. Link detailed evidence.
 
 Before chat closure, commit and push task changes, link an open or merged PR and
 verify every task worktree is clean, including untracked files. Preserve unrelated
-work. Report blockers and who acts next. Once merged or abandoned, remove the
-task's worktrees and local and remote branches before closure. Leave the main
-checkout on the default branch and fast-forward pull from origin when clean so it
-stays synced after a merge. Protect dirty or active worktrees and other sessions'
-branches and stashes. Ask before deleting unmerged work outside an open PR.
-Explain what would be lost and list anything left behind.
+work. Report blockers and who acts next. Immediately after a merge (whether you
+merged it or the user reported it) or when abandoning a task, remove the task's
+worktrees and local and remote branches, and leave the main checkout on the
+default branch fast-forward pulled from origin when clean. Protect dirty or active
+worktrees and other sessions' branches and stashes. Ask before deleting unmerged
+work outside an open PR. Explain what would be lost and list anything left behind.
 
-Accept a reported merge. After an authorized merge, report the link and stop.
-A reported merge suffices for task-branch cleanup. Check an ambiguous outcome
-once and report queued auto-merge as queued. Preserve required pre-merge checks,
+Accept a reported merge. A reported merge suffices for task-branch cleanup. After
+an authorized merge, finish the worktree/branch cleanup and main fast-forward pull
+above, then report the merged PR link and stop. Check an ambiguous outcome once
+and report queued auto-merge as queued. Preserve required pre-merge checks,
 requested release validation and independently scheduled reviews.`;
 
 const BUILTIN_MANIFESTS: Record<string, PackManifest> = {

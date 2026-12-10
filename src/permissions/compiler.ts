@@ -115,6 +115,16 @@ function compileCodexGuardrail(rule: CommandGuardrail, decision: "allow" | "prom
   return out;
 }
 
+function toClaudeMcpPattern(pattern: string): string {
+  const idx = pattern.indexOf("/");
+  if (idx === -1) {
+    return `mcp__${pattern}__*`;
+  }
+  const server = pattern.slice(0, idx);
+  const tool = pattern.slice(idx + 1);
+  return `mcp__${server}__${tool}`;
+}
+
 export function compileAgyPermissions(policy: GuardrailPolicy): CompiledAgyPermissions {
   const allow: string[] = [];
   for (const mcp of policy.allowMcp ?? []) {
@@ -124,10 +134,16 @@ export function compileAgyPermissions(policy: GuardrailPolicy): CompiledAgyPermi
     allow.push(...compileAgyGuardrail(rule));
   }
   const ask: string[] = [];
+  for (const mcp of policy.askMcp ?? []) {
+    ask.push(`mcp(${mcp})`);
+  }
   for (const rule of policy.ask ?? []) {
     ask.push(...compileAgyGuardrail(rule));
   }
   const deny: string[] = [];
+  for (const mcp of policy.denyMcp ?? []) {
+    deny.push(`mcp(${mcp})`);
+  }
   for (const rule of policy.deny ?? []) {
     deny.push(...compileAgyGuardrail(rule));
   }
@@ -145,14 +161,23 @@ export function compileClaudePermissions(policy: GuardrailPolicy): CompiledClaud
   if (policy.allowNativeWeb) {
     allow.push("WebSearch", "WebFetch");
   }
+  for (const mcp of policy.allowMcp ?? []) {
+    allow.push(toClaudeMcpPattern(mcp));
+  }
   for (const rule of policy.allow ?? []) {
     allow.push(...compileClaudeGuardrail(rule));
   }
   const ask: string[] = [];
+  for (const mcp of policy.askMcp ?? []) {
+    ask.push(toClaudeMcpPattern(mcp));
+  }
   for (const rule of policy.ask ?? []) {
     ask.push(...compileClaudeGuardrail(rule));
   }
   const deny: string[] = [];
+  for (const mcp of policy.denyMcp ?? []) {
+    deny.push(toClaudeMcpPattern(mcp));
+  }
   for (const rule of policy.deny ?? []) {
     deny.push(...compileClaudeGuardrail(rule));
   }

@@ -59,6 +59,8 @@ export function composeVibe(
   const ask: CommandGuardrail[] = [];
   const deny: CommandGuardrail[] = [];
   const allowMcp: string[] = [];
+  const askMcp: string[] = [];
+  const denyMcp: string[] = [];
   let allowNativeWeb = false;
 
   for (const pack of packs) {
@@ -87,6 +89,8 @@ export function composeVibe(
       ask.push(...(pack.guardrails.ask ?? []));
       deny.push(...(pack.guardrails.deny ?? []));
       allowMcp.push(...(pack.guardrails.allowMcp ?? []));
+      askMcp.push(...(pack.guardrails.askMcp ?? []));
+      denyMcp.push(...(pack.guardrails.denyMcp ?? []));
       if (pack.guardrails.allowNativeWeb) allowNativeWeb = true;
     }
   }
@@ -107,6 +111,8 @@ export function composeVibe(
     ask.push(...(config.guardrails.ask ?? []));
     deny.push(...(config.guardrails.deny ?? []));
     allowMcp.push(...(config.guardrails.allowMcp ?? []));
+    askMcp.push(...(config.guardrails.askMcp ?? []));
+    denyMcp.push(...(config.guardrails.denyMcp ?? []));
     if (config.guardrails.allowNativeWeb !== undefined) {
       allowNativeWeb = config.guardrails.allowNativeWeb;
     }
@@ -127,6 +133,8 @@ export function composeVibe(
       ask,
       deny,
       allowMcp: Array.from(new Set(allowMcp)),
+      askMcp: Array.from(new Set(askMcp)),
+      denyMcp: Array.from(new Set(denyMcp)),
       allowNativeWeb
     },
     prerequisites: Array.from(prereqsMap.values())
