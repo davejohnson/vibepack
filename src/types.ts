@@ -159,6 +159,29 @@ export interface LoadedPack {
   prerequisites: PrerequisiteSpec[];
 }
 
+export interface ProfileOverride {
+  /** Optional human description (e.g. "Mac dev machine", "Spark user-like box") */
+  description?: string;
+  /** Override default agent mode for this profile */
+  mode?: AgentMode;
+  /** Additional pack references appended to base packs */
+  packs?: string[];
+  /** Base pack references to exclude in this profile */
+  excludePacks?: string[];
+  /** Additional or overriding MCP servers for this profile (overrides base/pack by name) */
+  mcps?: McpSpec[];
+  /** MCP server names to exclude in this profile (excludes from base and packs) */
+  excludeMcps?: string[];
+  /** Additional or overriding guardrails for this profile */
+  guardrails?: GuardrailPolicy;
+  /** Profile-specific rules (appended after base personalRules unless replacePersonalRules is true) */
+  personalRules?: string;
+  /** If true, omit base personalRules and use only this profile's personalRules */
+  replacePersonalRules?: boolean;
+  /** Override target harness allowlist for this profile */
+  harnesses?: HarnessId[];
+}
+
 export interface UserConfig {
   schemaVersion: 1;
   /** Default agent mode across all harnesses */
@@ -173,6 +196,8 @@ export interface UserConfig {
   personalRules?: string;
   /** Optional target harness allowlist (defaults to all detected) */
   harnesses?: HarnessId[];
+  /** Named machine/environment profile overrides (e.g. "mac", "spark") */
+  profiles?: Record<string, ProfileOverride>;
   /** Optional GitHub repo (e.g. "davejohnson/my-vibepack") for multi-machine push/pull */
   remote?: {
     repo: string;
@@ -211,6 +236,8 @@ export interface HarnessManagedState {
 export interface ManagedState {
   schemaVersion: 1;
   lastSyncedAt: string;
+  /** Machine-local active profile name (never synced to remote repo) */
+  activeProfile?: string;
   harnesses: Partial<Record<HarnessId, HarnessManagedState>>;
   sharedSkills: string[];
   sharedGuidance: string[];

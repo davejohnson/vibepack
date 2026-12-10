@@ -9,6 +9,7 @@ import {
 } from "../config.js";
 import { loadPack } from "../packs/loader.js";
 import { composeVibe } from "../packs/composer.js";
+import { collectAllReferencedPacks, resolveActiveProfile, resolveEffectiveConfig } from "../profiles.js";
 import { resolveMcps, type FetchLike } from "../mcp/resolver.js";
 import { detectHarnesses } from "../harnesses/detect.js";
 import { materializeBundledSkills, syncSharedLayer, type SyncAction } from "../harnesses/shared.js";
@@ -21,6 +22,8 @@ export interface SyncOptions {
   dryRun?: boolean;
   refresh?: boolean;
   offline?: boolean;
+  /** Override profile for this sync ("default" or null = shared base; undefined = use state.activeProfile) */
+  profile?: string | null;
   configOverride?: UserConfig;
   fetcher?: FetchLike;
   which?: (cmd: string) => string | null;
@@ -28,6 +31,7 @@ export interface SyncOptions {
 
 export interface SyncReport {
   dryRun: boolean;
+  activeProfile?: string;
   detectedHarnesses: HarnessId[];
   packs: LoadedPack[];
   pinnedMcps: PinnedMcp[];
@@ -43,18 +47,26 @@ export async function runSync(paths: VibepackPaths, options?: SyncOptions): Prom
   const refresh = options?.refresh ?? false;
   const offline = options?.offline ?? false;
 
-  const config = options?.configOverride ?? loadUserConfig(paths);
-  if (!config) {
+  const rawConfig = options?.configOverride ?? loadUserConfig(paths);
+  if (!rawConfig) {
     throw new Error(`No vibepack config found at ${paths.configFile}. Run \`npx vibepack init\` first.`);
   }
 
   const prevLock = loadLockfile(paths);
   const prevState = loadState(paths);
+  const activeProfile = resolveActiveProfile(options?.profile, prevState.activeProfile);
+  const { config, excludeMcps } = resolveEffectiveConfig(rawConfig, activeProfile);
   const backup = createBackupTracker(paths.backupBaseDir);
 
-  // 1. Load packs (refreshing GitHub packs when requested)
+  // 1. Load packs (refreshing GitHub packs when requested), preserving lock entries for other profiles
+  const allReferencedPacks = collectAllReferencedPacks(rawConfig);
   const packs: LoadedPack[] = [];
   const nextPackLocks: Record<string, LockedPack> = {};
+  for (const [id, locked] of Object.entries(prevLock.packs)) {
+    if (allReferencedPacks.has(id) || allReferencedPacks.has(locked.source)) {
+      nextPackLocks[id] = locked;
+    }
+  }
   const packChanges: Array<{ id: string; from?: string; to: string }> = [];
 
   for (const packRef of config.packs) {
@@ -81,7 +93,7 @@ export async function runSync(paths: VibepackPaths, options?: SyncOptions): Prom
   }
 
   // 2. Compose rules, skills, guidance, guardrails, MCPs
-  const vibe = composeVibe(config, packs);
+  const vibe = composeVibe(config, packs, { excludeMcps });
 
   // 3. Resolve & pin exact MCP versions
   const mcpResolution = await resolveMcps(vibe.mcps, prevLock, {
@@ -147,6 +159,7 @@ export async function runSync(paths: VibepackPaths, options?: SyncOptions): Prom
     const nextState: ManagedState = {
       schemaVersion: 1,
       lastSyncedAt: new Date().toISOString(),
+      ...(activeProfile ? { activeProfile } : {}),
       harnesses: nextHarnessesState,
       sharedSkills: sharedRes.sharedSkills,
       sharedGuidance: sharedRes.sharedGuidance
@@ -156,6 +169,7 @@ export async function runSync(paths: VibepackPaths, options?: SyncOptions): Prom
 
   return {
     dryRun,
+    activeProfile,
     detectedHarnesses: activeHarnesses,
     packs,
     pinnedMcps: mcpResolution.pinned,
@@ -171,6 +185,9 @@ export function formatSyncReport(report: SyncReport): string {
   const lines: string[] = [];
   const prefix = report.dryRun ? "[dry-run] " : "";
 
+  if (report.activeProfile) {
+    lines.push(`${prefix}Profile: ${report.activeProfile}`);
+  }
   lines.push(
     `${prefix}Harnesses: ${report.detectedHarnesses.length > 0 ? report.detectedHarnesses.join(", ") : "(none detected)"}`
   );

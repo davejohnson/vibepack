@@ -7,7 +7,7 @@ Portable vibe packs, version-pinned MCP servers, and auto-mode guardrails across
 - **Lockstep, version-pinned MCPs across every harness**: Declare an MCP once (`--npm`, `--pypi`, `--url`, or `--cmd`), pin exact versions in `vibepack.lock.json`, write native entries into Antigravity, Claude Code, and Codex, and bump them together with `npx vibepack update`.
 - **Built-in battle-tested packs**: Ships out of the box with `builtin:working-agreements`, `builtin:web-and-bugs` (pinned `fetch` MCP + full evidence-first bug-fixing protocol), `builtin:cross-review` (multi-model peer review with live model checks), and `builtin:product-design`.
 - **Auto mode + lightweight guardrails**: Defaults every installed harness to `auto` mode while enforcing explicit safety prompts (`ask`) for destructive git/find commands—without touching local secrets, unmanaged MCPs, or Claude’s local `autoMode` rules.
-- **One-command multi-machine sync**: Push and pull `config.json` + `vibepack.lock.json` via a private GitHub repo so macOS and Linux machines stay identical.
+- **One-command multi-machine sync & profiles**: Push and pull `config.json` + `vibepack.lock.json` via a private GitHub repo, with optional named profiles (e.g. `mac` vs `spark`) that share common packs/rules while customizing machine-specific MCPs, rules, or packs.
 
 ## Quick start
 
@@ -28,7 +28,7 @@ npx vibepack update
 npx vibepack doctor
 ```
 
-## Multi-machine sync (Mac + Linux)
+## Multi-machine sync & named profiles
 
 On your primary machine:
 
@@ -42,4 +42,23 @@ On a second machine:
 npx vibepack pull <owner>/<private-sync-repo>
 ```
 
-Only `config.json` and `vibepack.lock.json` are synced. Local auth tokens, Claude `autoMode` environment settings, unmanaged MCP servers, and machine-local interactive approvals are always preserved.
+If your machines share most rules/packs but differ in a few MCPs, packs, or personal rules (for example, a dev laptop using a local build vs. a secondary machine using published npm packages), define named profiles in the same sync repo:
+
+```bash
+# Create and activate a profile on your dev machine
+npx vibepack profile create mac --description "Dev laptop" --use
+npx vibepack mcp add mytool --cmd node --arg /path/to/local/mcp.js --profile mac
+
+# Define a second profile from the same machine without touching local harnesses
+npx vibepack profile create spark --description "User-like machine"
+npx vibepack mcp add mytool --npm @scope/mytool --profile spark
+
+# Preview the second profile locally, then push both profiles together
+npx vibepack sync --profile spark --dry-run
+npx vibepack push <owner>/<private-sync-repo>
+
+# On the second machine, pull and pin it to the "spark" profile
+npx vibepack pull <owner>/<private-sync-repo> --profile spark
+```
+
+Only `config.json` (shared base + all profiles) and `vibepack.lock.json` are synced. Each machine remembers its own active profile in local `state.json`, and local auth tokens, Claude `autoMode` environment settings, unmanaged MCP servers, and machine-local interactive approvals are always preserved.

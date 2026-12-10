@@ -38,7 +38,12 @@ function composeRulesForHarness(
   return `${sections.join("\n\n")}\n`;
 }
 
-export function composeVibe(config: UserConfig, packs: LoadedPack[]): ComposedVibe {
+export function composeVibe(
+  config: UserConfig,
+  packs: LoadedPack[],
+  options?: { excludeMcps?: ReadonlySet<string> }
+): ComposedVibe {
+  const excludeMcps = options?.excludeMcps;
   const rulesByHarness = {} as Record<HarnessId, string>;
   for (const harness of ALL_HARNESSES) {
     rulesByHarness[harness] = composeRulesForHarness(packs, config.personalRules, harness);
@@ -64,6 +69,7 @@ export function composeVibe(config: UserConfig, packs: LoadedPack[]): ComposedVi
       guidanceMap.set(guide.relativePath, guide);
     }
     for (const mcp of pack.mcps) {
+      if (excludeMcps?.has(mcp.name)) continue;
       mcpsMap.set(mcp.name, { ...mcp, sourcePack: pack.id });
     }
     for (const prereq of pack.prerequisites) {
