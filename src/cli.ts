@@ -17,6 +17,7 @@ import {
   runRemovePack
 } from "./commands/manage.js";
 import { runPull, runPush } from "./commands/remote.js";
+import { formatPublishReport, runPublish } from "./commands/publish.js";
 
 const HELP = `vibepack — portable vibe packs, version-pinned MCPs, and auto-mode guardrails
 for Antigravity (agy), Claude Code, and Codex.
@@ -73,6 +74,9 @@ Commands:
     --profile <name>        Verify against a specific profile
   list                      Show detected harnesses, active profile, packs, and pinned MCPs
     --profile <name>        Inspect a specific profile
+
+  publish [path]            Check a pack you wrote can be followed, and show how to share it
+                            (read-only; run it in the pack's repository)
 
   push [owner/repo]         Push config.json (all profiles) + lockfile to your private sync repo
   pull [owner/repo]         Pull config.json + lockfile and sync this machine
@@ -416,6 +420,14 @@ async function main(): Promise<void> {
       refresh: true
     });
     console.log(formatSyncReport(report));
+    return;
+  }
+
+  if (cmd === "publish") {
+    const parsed = parseArgs({ args: rest, allowPositionals: true, options: {} });
+    const report = runPublish(parsed.positionals[0] ?? process.cwd());
+    console.log(formatPublishReport(report));
+    if (report.problems.length > 0) process.exitCode = 1;
     return;
   }
 

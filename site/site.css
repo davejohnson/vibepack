@@ -53,7 +53,7 @@ code { font-family: var(--mono); font-size: 0.92em; }
 h1, h2, h3 { margin: 0; text-wrap: balance; }
 
 /* Carton print: heavy and narrow, the way a box is stencilled. */
-h1, .sheet-head h2, .follow h2, .publish h2, .mark {
+h1, .sheet-head h2, .follow h2, .mark {
   font-stretch: 62%;
   font-weight: 800;
   text-transform: uppercase;
@@ -187,7 +187,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
   padding: clamp(4rem, 9vw, 7.5rem) 0 0;
   scroll-margin-top: 1rem;
 }
-.follow h2, .publish h2 { font-size: clamp(2.25rem, 5vw, 4rem); }
+.follow h2 { font-size: clamp(2.25rem, 5vw, 4rem); }
 .follow-intro p { margin-top: 1.25rem; max-width: 27rem; color: var(--ink-on-board); }
 .follow-intro .caution { color: var(--ink); font-weight: 600; }
 .follow ol { list-style: none; margin: 0; padding: 0; counter-reset: step; }
@@ -212,14 +212,20 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .follow li p { margin-top: 0.7rem; color: var(--ink-on-board); max-width: 32rem; }
 .follow li .cmd { justify-self: start; }
 
-.publish {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
-  gap: 1.5rem clamp(2rem, 5vw, 5rem);
-  padding: clamp(4rem, 9vw, 7.5rem) 0 clamp(3rem, 6vw, 5rem);
+.publish { padding-bottom: clamp(3rem, 6vw, 5rem); }
+.follow li p.first { margin-top: 0; }
+.tree {
+  margin: 0;
+  justify-self: start;
+  max-width: 100%;
+  overflow-x: auto;
+  padding: 0.8rem 1.1rem;
+  background: var(--label);
+  border-radius: 3px;
+  box-shadow: 0 1px 2px rgb(58 40 16 / 0.35);
+  font: 400 0.875rem/1.5 var(--mono);
 }
-.publish p { max-width: 34rem; color: var(--ink-on-board); }
-.publish p + p { margin-top: 1rem; }
+.community { margin-top: clamp(4rem, 9vw, 7.5rem); }
 
 footer {
   padding: 1.25rem var(--edge) 2rem;
@@ -229,7 +235,7 @@ footer {
 }
 
 @media (max-width: 60rem) {
-  .lead, .follow, .publish, .sheet-head { grid-template-columns: minmax(0, 1fr); }
+  .lead, .follow, .sheet-head { grid-template-columns: minmax(0, 1fr); }
   .lead { align-items: start; }
   .label { max-width: 26rem; transform: rotate(0.8deg); }
 

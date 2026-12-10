@@ -28,6 +28,16 @@ npx vibepack update
 npx vibepack doctor
 ```
 
+## Publish a pack
+
+A pack is a GitHub repository with a `skills` folder, a `guidance` folder, or a `vibepack.json`. From inside it, run:
+
+```bash
+npx vibepack publish
+```
+
+It shows what followers will get, flags anything that would stop them, and prints the line they use to follow you (`npx vibepack add gh:owner/repo`). For a public repository it also prints a link that asks for the pack to be listed on vibepack.dev. The command changes nothing and sends nothing.
+
 ## Multi-machine sync & named profiles
 
 On your primary machine:

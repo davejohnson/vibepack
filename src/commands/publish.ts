@@ -1,0 +1,156 @@
+import fs from "node:fs";
+import path from "node:path";
+import { loadPackFromDir } from "../packs/loader.js";
+import { describePackContents, type PackContentLine } from "../packs/describe.js";
+import { runCommand, type ExecResult } from "../utils/exec.js";
+
+export const LISTING_REPO = "davejohnson/vibepack";
+
+type Run = (cmd: string, args: string[], options?: { cwd?: string }) => ExecResult;
+
+export interface PublishReport {
+  name: string;
+  version: string;
+  description?: string;
+  contents: PackContentLine[];
+  /** owner/repo on GitHub, when the pack's origin remote points there */
+  repo?: string;
+  followCommand?: string;
+  /** Prefilled request to list the pack on vibepack.dev; only set when nothing blocks sharing */
+  listingUrl?: string;
+  /** Things that stop other people following the pack */
+  problems: string[];
+  /** Things worth knowing that do not stop sharing */
+  notes: string[];
+}
+
+export function parseGithubRemote(url: string): string | undefined {
+  const m = url.trim().match(/github\.com[:/]([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/?$/);
+  return m ? `${m[1]}/${m[2]}` : undefined;
+}
+
+/**
+ * Checks that the pack in `dir` can be followed by other people and works out
+ * how. Read-only: it changes nothing locally and sends nothing anywhere.
+ */
+export function runPublish(dir: string, options?: { run?: Run }): PublishReport {
+  const run: Run = options?.run ?? runCommand;
+  const absDir = fs.realpathSync(path.resolve(dir));
+  const pack = loadPackFromDir(absDir, "local:.");
+  const hasManifest = fs.existsSync(path.join(absDir, "vibepack.json"));
+
+  const report: PublishReport = {
+    name: pack.manifest.name,
+    version: pack.manifest.version,
+    description: hasManifest ? pack.manifest.description : undefined,
+    contents: describePackContents(pack),
+    problems: [],
+    notes: []
+  };
+
+  if (report.contents.length === 0) {
+    report.problems.push("This pack is empty. Add a skills folder, a guidance folder or a vibepack.json first.");
+  }
+  if (!hasManifest) {
+    report.notes.push(
+      "No vibepack.json, which is fine for skills and guidance. Add one to set a name, version and description, or to include rules, MCP servers or permissions."
+    );
+  }
+
+  const top = run("git", ["-C", absDir, "rev-parse", "--show-toplevel"]);
+  if (!top.ok) {
+    report.problems.push("This folder is not a git repository. A pack is shared as a GitHub repository.");
+    return report;
+  }
+  if (fs.realpathSync(top.stdout) !== absDir) {
+    report.problems.push(
+      `The pack must sit at the top of its repository, but the repository starts at ${top.stdout}. Move the pack into a repository of its own.`
+    );
+  }
+
+  const remote = run("git", ["-C", absDir, "remote", "get-url", "origin"]);
+  const repo = remote.ok ? parseGithubRemote(remote.stdout) : undefined;
+  if (!repo) {
+    report.problems.push(
+      remote.ok
+        ? `The origin remote (${remote.stdout}) is not on GitHub. Packs are followed from GitHub.`
+        : "This repository has no origin remote. Push it to GitHub first."
+    );
+    return report;
+  }
+  report.repo = repo;
+
+  const dirty = run("git", ["-C", absDir, "status", "--porcelain"]);
+  if (dirty.ok && dirty.stdout) {
+    report.notes.push("You have uncommitted changes. Followers only get what is committed and pushed.");
+  }
+  const ahead = run("git", ["-C", absDir, "rev-list", "--count", "@{upstream}..HEAD"]);
+  if (!ahead.ok) {
+    report.notes.push("This branch has not been pushed yet. Followers only get what is pushed.");
+  } else if (ahead.stdout !== "0") {
+    report.notes.push(`${ahead.stdout} commit(s) are not pushed yet. Followers only get what is pushed.`);
+  }
+
+  let isPublic: boolean | undefined;
+  const visibility = run("gh", ["repo", "view", repo, "--json", "visibility", "--jq", ".visibility"]);
+  if (visibility.ok && visibility.stdout) {
+    isPublic = visibility.stdout.toUpperCase() === "PUBLIC";
+    if (!isPublic) {
+      report.notes.push(
+        "The repository is private. People you have given access can follow it, but it cannot be listed on vibepack.dev."
+      );
+    }
+  } else {
+    report.notes.push("Could not check whether the repository is public (the gh command was unavailable or refused).");
+  }
+
+  if (report.problems.length === 0) {
+    report.followCommand = `npx vibepack add gh:${repo}`;
+    if (isPublic !== false) {
+      const body = [
+        `Please list this pack on vibepack.dev.`,
+        ``,
+        `Repository: https://github.com/${repo}`,
+        `Follow line: ${report.followCommand}`,
+        ``,
+        `What it installs:`,
+        ...report.contents.map((c) => `- ${c.label}: ${c.detail}`)
+      ].join("\n");
+      report.listingUrl = `https://github.com/${LISTING_REPO}/issues/new?${new URLSearchParams({
+        title: `List pack: ${repo}`,
+        body
+      }).toString()}`;
+    }
+  }
+  return report;
+}
+
+export function formatPublishReport(report: PublishReport): string {
+  const out: string[] = [];
+  out.push(report.version === "local" ? report.name : `${report.name} ${report.version}`);
+  if (report.description) out.push(report.description);
+  out.push("");
+  out.push("What followers get:");
+  if (report.contents.length === 0) out.push("  Nothing yet.");
+  const width = Math.max(0, ...report.contents.map((c) => c.label.length));
+  for (const c of report.contents) out.push(`  ${c.label.padEnd(width)}  ${c.detail}`);
+
+  if (report.problems.length) {
+    out.push("", "Fix before sharing:");
+    for (const p of report.problems) out.push(`  - ${p}`);
+  }
+  if (report.notes.length) {
+    out.push("", "Worth knowing:");
+    for (const n of report.notes) out.push(`  - ${n}`);
+  }
+  if (report.followCommand) {
+    out.push("", "Anyone can follow this pack with:", `  ${report.followCommand}`);
+  }
+  if (report.listingUrl) {
+    out.push("", "To ask for it to be listed on vibepack.dev, open:", `  ${report.listingUrl}`);
+  }
+  if (!report.problems.length) {
+    out.push("", "Nothing was changed or sent.");
+  }
+  return out.join("\n");
+}

@@ -17,43 +17,9 @@ const repoUrl = "https://github.com/davejohnson/vibepack";
 
 const esc = (s) =>
   String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-const list = (items) =>
-  items.length <= 1
-    ? items.join("")
-    : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
-
-function contents(pack) {
-  const lines = [];
-  if (pack.rules.length) {
-    lines.push(["Rules", `${plural(pack.rules.length, "set", "sets")} of standing instructions`]);
-  }
-  if (pack.skills.length) {
-    lines.push(["Skills", list(pack.skills.map((s) => s.name))]);
-  }
-  if (pack.guidance.length) {
-    lines.push(["Guidance", list(pack.guidance.map((g) => g.relativePath))]);
-  }
-  if (pack.mcps.length) {
-    lines.push([
-      "MCP servers",
-      list(pack.mcps.map((m) => `${m.name} (${m.package ?? m.url ?? m.command}, version pinned)`))
-    ]);
-  }
-  const g = pack.guardrails;
-  if (g) {
-    const parts = [];
-    if (g.mode) parts.push(`turns on ${g.mode} mode`);
-    if (g.ask?.length) parts.push(`asks before ${plural(g.ask.length, "destructive command", "destructive commands")}`);
-    if (g.allow?.length) parts.push(`pre-approves ${plural(g.allow.length, "routine command", "routine commands")}`);
-    if (g.allowMcp?.length) parts.push(`allows its own MCP server`);
-    if (parts.length) lines.push(["Permissions", parts.join("; ")]);
-  }
-  if (pack.prerequisites.length) {
-    lines.push(["Needs", list(pack.prerequisites.map((p) => (p.required ? p.cmd : `${p.cmd} (optional)`)))]);
-  }
-  return lines;
-}
+const { describePackContents } = await import(path.join(root, "dist", "packs", "describe.js"));
+const { loadPack } = await import(path.join(root, "dist", "packs", "loader.js"));
+const contents = (pack) => describePackContents(pack).map((c) => [c.label, c.detail]);
 
 const starters = new Set(DEFAULT_BUILTIN_PACKS);
 const packs = listBuiltinPacks().map((m) => {
@@ -68,10 +34,26 @@ const packs = listBuiltinPacks().map((m) => {
   };
 });
 
+// Packs listed after review. Each entry is { "ref": "gh:owner/repo" }.
+const listedRefs = JSON.parse(fs.readFileSync(path.join(here, "directory.json"), "utf8"));
+const cacheDir = path.join(here, ".cache");
+const listed = listedRefs.map(({ ref }) => {
+  const loaded = loadPack(ref, { homeDir: cacheDir, packsCacheDir: path.join(cacheDir, "packs"), refresh: true });
+  const hasManifest = loaded.rootDir && fs.existsSync(path.join(loaded.rootDir, "vibepack.json"));
+  return {
+    name: ref.replace(/^gh:/, ""),
+    ref,
+    version: loaded.manifest.version,
+    description: hasManifest ? (loaded.manifest.description ?? "") : "",
+    starter: false,
+    contents: contents(loaded)
+  };
+});
+
 const command = (text, label = "Copy") =>
   `<span class="cmd"><code>${esc(text)}</code><button type="button" data-copy="${esc(text)}">${label}</button></span>`;
 
-const packRows = packs
+const rowsFor = (items) => items
   .map(
     (p) => `
         <tr>
@@ -91,6 +73,25 @@ const packRows = packs
         </tr>`
   )
   .join("");
+const packRows = rowsFor(packs);
+const tableHead = `<thead>
+        <tr><th scope="col">Pack</th><th scope="col">What it installs</th><th scope="col" class="num">Version</th></tr>
+      </thead>`;
+const listedSheet = listed.length
+  ? `
+  <section class="sheet community" id="community">
+    <div class="sheet-head">
+      <h2>From other people</h2>
+      <p>${listed.length === 1 ? "One pack" : `${listed.length} packs`} published by their authors and checked before listing. Each is read from its repository when this page is built.</p>
+    </div>
+    <table>
+      ${tableHead}
+      <tbody>${rowsFor(listed)}
+      </tbody>
+    </table>
+  </section>
+`
+  : "";
 
 const html = `<!doctype html>
 <html lang="en">
@@ -108,6 +109,7 @@ const html = `<!doctype html>
   <nav aria-label="Site">
     <a href="#packs">Packs</a>
     <a href="#follow">Follow a pack</a>
+    <a href="#publish">Publish your own</a>
     <a href="${repoUrl}">Source on GitHub</a>
   </nav>
 </header>
@@ -143,9 +145,7 @@ const html = `<!doctype html>
       <p>A pack is a bundle of agent setup. These ${packs.length} ship with vibepack ${esc(pkg.version)}. Each line shows exactly what the pack puts on your machine.</p>
     </div>
     <table>
-      <thead>
-        <tr><th scope="col">Pack</th><th scope="col">What it installs</th><th scope="col" class="num">Version</th></tr>
-      </thead>
+      ${tableHead}
       <tbody>${packRows}
       </tbody>
     </table>
@@ -176,12 +176,39 @@ const html = `<!doctype html>
     </ol>
   </section>
 
-  <section class="publish">
-    <h2>Publish your own</h2>
-    <div>
-      <p>Put a <code>skills</code> folder, a <code>guidance</code> folder, or both in a repository, and anyone can add it by name. Include a <code>vibepack.json</code> when the pack also carries rules, MCP servers or guardrails.</p>
-      <p>There is no directory of community packs here yet. For now, sharing a pack means sharing its repository name.</p>
+${listedSheet}
+  <section class="follow publish" id="publish">
+    <div class="follow-intro">
+      <h2>Publish your own</h2>
+      <p>You publish a pack by pushing it to GitHub. There is nothing to upload and no account to create here.</p>
+      <p>${
+        listed.length
+          ? "Listed packs appear on this page once someone has read them."
+          : "Listed packs will appear on this page once someone has read them. None are listed yet."
+      }</p>
     </div>
+    <ol>
+      <li>
+        <h3>Put it in a repository of its own</h3>
+        <pre class="tree">my-pack/
+  skills/
+    tidy-commits/
+      SKILL.md
+  guidance/
+    code-style.md
+  vibepack.json</pre>
+        <p>Skills and guidance are enough. Add <code>vibepack.json</code> to set a name, version and description, or to include rules, MCP servers or permissions.</p>
+      </li>
+      <li>
+        <h3>Check it</h3>
+        ${command("npx vibepack publish")}
+        <p>Run it inside the repository. It shows what followers will get, flags anything that would stop them, and prints the line they use to follow you. It changes nothing and sends nothing.</p>
+      </li>
+      <li>
+        <h3>Share it</h3>
+        <p class="first">Give people the follow line. If the repository is public, the same command also prints a link that asks for the pack to be listed here.</p>
+      </li>
+    </ol>
   </section>
 </main>
 
