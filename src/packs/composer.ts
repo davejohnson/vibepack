@@ -38,7 +38,12 @@ function composeRulesForHarness(
   return `${sections.join("\n\n")}\n`;
 }
 
-export function composeVibe(config: UserConfig, packs: LoadedPack[]): ComposedVibe {
+export function composeVibe(
+  config: UserConfig,
+  packs: LoadedPack[],
+  options?: { excludeMcps?: ReadonlySet<string> }
+): ComposedVibe {
+  const excludeMcps = options?.excludeMcps;
   const rulesByHarness = {} as Record<HarnessId, string>;
   for (const harness of ALL_HARNESSES) {
     rulesByHarness[harness] = composeRulesForHarness(packs, config.personalRules, harness);
@@ -54,6 +59,8 @@ export function composeVibe(config: UserConfig, packs: LoadedPack[]): ComposedVi
   const ask: CommandGuardrail[] = [];
   const deny: CommandGuardrail[] = [];
   const allowMcp: string[] = [];
+  const askMcp: string[] = [];
+  const denyMcp: string[] = [];
   let allowNativeWeb = false;
 
   for (const pack of packs) {
@@ -64,6 +71,7 @@ export function composeVibe(config: UserConfig, packs: LoadedPack[]): ComposedVi
       guidanceMap.set(guide.relativePath, guide);
     }
     for (const mcp of pack.mcps) {
+      if (excludeMcps?.has(mcp.name)) continue;
       mcpsMap.set(mcp.name, { ...mcp, sourcePack: pack.id });
     }
     for (const prereq of pack.prerequisites) {
@@ -81,6 +89,8 @@ export function composeVibe(config: UserConfig, packs: LoadedPack[]): ComposedVi
       ask.push(...(pack.guardrails.ask ?? []));
       deny.push(...(pack.guardrails.deny ?? []));
       allowMcp.push(...(pack.guardrails.allowMcp ?? []));
+      askMcp.push(...(pack.guardrails.askMcp ?? []));
+      denyMcp.push(...(pack.guardrails.denyMcp ?? []));
       if (pack.guardrails.allowNativeWeb) allowNativeWeb = true;
     }
   }
@@ -101,6 +111,8 @@ export function composeVibe(config: UserConfig, packs: LoadedPack[]): ComposedVi
     ask.push(...(config.guardrails.ask ?? []));
     deny.push(...(config.guardrails.deny ?? []));
     allowMcp.push(...(config.guardrails.allowMcp ?? []));
+    askMcp.push(...(config.guardrails.askMcp ?? []));
+    denyMcp.push(...(config.guardrails.denyMcp ?? []));
     if (config.guardrails.allowNativeWeb !== undefined) {
       allowNativeWeb = config.guardrails.allowNativeWeb;
     }
@@ -121,6 +133,8 @@ export function composeVibe(config: UserConfig, packs: LoadedPack[]): ComposedVi
       ask,
       deny,
       allowMcp: Array.from(new Set(allowMcp)),
+      askMcp: Array.from(new Set(askMcp)),
+      denyMcp: Array.from(new Set(denyMcp)),
       allowNativeWeb
     },
     prerequisites: Array.from(prereqsMap.values())

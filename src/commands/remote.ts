@@ -1,8 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { VibepackPaths } from "../paths.js";
-import { loadLockfile, loadUserConfig, saveLockfile, saveUserConfig } from "../config.js";
+import { loadLockfile, loadState, loadUserConfig, saveLockfile, saveState, saveUserConfig } from "../config.js";
 import type { Lockfile, UserConfig } from "../types.js";
+import type { FetchLike } from "../mcp/resolver.js";
+import { listProfileNames, resolveActiveProfile, resolveEffectiveConfig } from "../profiles.js";
 import { ensureDir, readJsonFile, writeJsonAtomic } from "../utils/fs.js";
 import { runCommand } from "../utils/exec.js";
 import { formatSyncReport, runSync } from "./sync.js";
@@ -19,14 +21,19 @@ function getRemoteWorkDir(paths: VibepackPaths, repoSlug: string): string {
   return path.join(paths.cacheDir, "remote", repoSlug.replace("/", "__"));
 }
 
-function cloneOrFetchRemote(repoSlug: string, workDir: string): void {
+function cloneOrFetchRemote(repoSlug: string, workDir: string, cloneUrlOverride?: string): void {
   ensureDir(path.dirname(workDir));
   if (!fs.existsSync(path.join(workDir, ".git"))) {
-    const sshUrl = `git@github.com:${repoSlug}.git`;
-    const httpsUrl = `https://github.com/${repoSlug}.git`;
-    let res = runCommand("git", ["clone", "--quiet", sshUrl, workDir]);
-    if (!res.ok) {
-      res = runCommand("git", ["clone", "--quiet", httpsUrl, workDir]);
+    let res;
+    if (cloneUrlOverride) {
+      res = runCommand("git", ["clone", "--quiet", cloneUrlOverride, workDir]);
+    } else {
+      const sshUrl = `git@github.com:${repoSlug}.git`;
+      const httpsUrl = `https://github.com/${repoSlug}.git`;
+      res = runCommand("git", ["clone", "--quiet", sshUrl, workDir]);
+      if (!res.ok) {
+        res = runCommand("git", ["clone", "--quiet", httpsUrl, workDir]);
+      }
     }
     if (!res.ok) {
       throw new Error(
@@ -42,7 +49,11 @@ function cloneOrFetchRemote(repoSlug: string, workDir: string): void {
   }
 }
 
-export function runPush(paths: VibepackPaths, repoArg?: string): string {
+export function runPush(
+  paths: VibepackPaths,
+  repoArg?: string,
+  options?: { cloneUrlOverride?: string }
+): string {
   const config = loadUserConfig(paths);
   if (!config) {
     throw new Error(`No vibepack config found at ${paths.configFile}. Run \`npx vibepack init\` first.`);
@@ -56,7 +67,7 @@ export function runPush(paths: VibepackPaths, repoArg?: string): string {
 
   const lock = loadLockfile(paths);
   const workDir = getRemoteWorkDir(paths, repoSlug);
-  cloneOrFetchRemote(repoSlug, workDir);
+  cloneOrFetchRemote(repoSlug, workDir, options?.cloneUrlOverride);
 
   writeJsonAtomic(path.join(workDir, "config.json"), config, 0o644);
   writeJsonAtomic(path.join(workDir, "vibepack.lock.json"), lock, 0o644);
@@ -75,18 +86,28 @@ export function runPush(paths: VibepackPaths, repoArg?: string): string {
   const pushRes = runCommand("git", ["-C", workDir, "push"]);
   if (!pushRes.ok) throw new Error(`git push failed: ${pushRes.stderr}`);
 
-  return `Pushed config.json and vibepack.lock.json to ${repoSlug}.`;
+  const profiles = listProfileNames(config);
+  const profileNote = profiles.length > 0 ? ` (profiles: ${profiles.join(", ")})` : "";
+  return `Pushed config.json${profileNote} and vibepack.lock.json to ${repoSlug}.`;
 }
 
 export async function runPull(
   paths: VibepackPaths,
   repoArg?: string,
-  options?: { dryRun?: boolean; noSync?: boolean }
+  options?: {
+    dryRun?: boolean;
+    noSync?: boolean;
+    profile?: string | null;
+    cloneUrlOverride?: string;
+    fetcher?: FetchLike;
+    which?: (cmd: string) => string | null;
+  }
 ): Promise<string> {
   const existing = loadUserConfig(paths);
+  const prevState = loadState(paths);
   const repoSlug = normalizeRepoSlug(repoArg ?? existing?.remote?.repo ?? "");
   const workDir = getRemoteWorkDir(paths, repoSlug);
-  cloneOrFetchRemote(repoSlug, workDir);
+  cloneOrFetchRemote(repoSlug, workDir, options?.cloneUrlOverride);
 
   const remoteConfig = readJsonFile<UserConfig>(path.join(workDir, "config.json"));
   if (!remoteConfig) {
@@ -96,17 +117,39 @@ export async function runPull(
 
   remoteConfig.remote = { repo: repoSlug, branch: remoteConfig.remote?.branch ?? "main" };
 
+  // Validate requested or persisted active profile against the pulled config before writing anything locally
+  const targetProfile = resolveActiveProfile(options?.profile, prevState.activeProfile);
+  resolveEffectiveConfig(remoteConfig, targetProfile);
+
   if (!options?.dryRun) {
     saveUserConfig(paths, remoteConfig);
     if (remoteLock) {
       saveLockfile(paths, remoteLock);
     }
+    if (options?.profile !== undefined) {
+      const nextState = { ...prevState };
+      if (targetProfile) {
+        nextState.activeProfile = targetProfile;
+      } else {
+        delete nextState.activeProfile;
+      }
+      saveState(paths, nextState);
+    }
   }
 
-  const lines = [`Pulled vibepack config${remoteLock ? " + pinned lockfile" : ""} from ${repoSlug}.`];
+  const profileNote = targetProfile ? ` [profile: ${targetProfile}]` : "";
+  const lines = [
+    `${options?.dryRun ? "[dry-run] Would pull" : "Pulled"} vibepack config${remoteLock ? " + pinned lockfile" : ""} from ${repoSlug}${profileNote}.`
+  ];
   if (!options?.noSync) {
     lines.push("");
-    const report = await runSync(paths, { dryRun: options?.dryRun });
+    const report = await runSync(paths, {
+      dryRun: options?.dryRun,
+      profile: targetProfile ?? null,
+      configOverride: options?.dryRun ? remoteConfig : undefined,
+      fetcher: options?.fetcher,
+      which: options?.which
+    });
     lines.push(formatSyncReport(report));
   }
   return lines.join("\n");

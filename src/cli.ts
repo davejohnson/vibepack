@@ -5,7 +5,17 @@ import type { HarnessId, McpSpec } from "./types.js";
 import { runInit } from "./commands/init.js";
 import { formatSyncReport, runSync } from "./commands/sync.js";
 import { formatDoctorReport, runDoctor } from "./commands/doctor.js";
-import { runAddMcp, runAddPack, runList, runRemoveMcp, runRemovePack } from "./commands/manage.js";
+import {
+  runAddMcp,
+  runAddPack,
+  runList,
+  runProfileCreate,
+  runProfileList,
+  runProfileRemove,
+  runProfileUse,
+  runRemoveMcp,
+  runRemovePack
+} from "./commands/manage.js";
 import { runPull, runPush } from "./commands/remote.js";
 
 const HELP = `vibepack — portable vibe packs, version-pinned MCPs, and auto-mode guardrails
@@ -16,14 +26,17 @@ Usage:
 
 Commands:
   init                      Create ~/.config/vibepack/config.json and sync
-    --pack <ref>            Pack to include (repeatable; defaults to 3 starter packs)
+    --pack <ref>            Pack to include (repeatable; defaults to 4 starter packs)
     --remote <owner/repo>   Private GitHub repo for multi-machine push/pull
+    --profile <name>        Create and activate an initial machine profile
     --dry-run               Preview changes without writing harness configs
     --no-sync               Only write config.json without syncing
     --force                 Overwrite existing config.json
 
   add <pack>                Add a pack (builtin:<name>, local:<path>, or gh:owner/repo)
-  remove <pack>             Remove a pack and prune its managed rules/skills/MCPs
+    --profile <name>        Scope pack to a specific named profile
+  remove <pack>             Remove a pack (or exclude a shared pack within --profile)
+    --profile <name>        Scope removal/exclusion to a specific named profile
 
   mcp add <name>            Add a version-pinned MCP server synced across all harnesses
     --npm <package>         npm package (pinned via npx -y <pkg>@<version>)
@@ -34,21 +47,36 @@ Commands:
     --arg <value>           Extra argument (repeatable)
     --env-var <NAME>        Required environment variable name (repeatable; never stores secret)
     --harness <id>          Restrict to harness: agy, claude, codex (repeatable)
+    --profile <name>        Scope MCP to a specific named profile (e.g. mac, spark)
     --all                   Force install even if a harness has a native equivalent
-  mcp remove <name>         Remove a user MCP server from all harnesses
+  mcp remove <name>         Remove a user MCP server (or exclude it within --profile)
+    --profile <name>        Scope removal/exclusion to a specific named profile
+
+  profile list              List configured profiles and show the active machine profile
+  profile create <name>     Create a named profile override in config.json
+    --description <text>    Optional description
+    --use                   Immediately activate and sync this profile
+  profile use <name>        Switch this machine's active profile ("default" or --none for base)
+    --none                  Clear active profile and use the shared base config
+  profile remove <name>     Delete a named profile from config.json
 
   sync                      Compile active packs & pinned MCPs into all installed harnesses
+    --profile <name>        Sync a specific profile (with --dry-run, previews without switching)
     --dry-run               Preview changes without modifying harness configs
     --offline               Skip registry lookups and use lockfile versions
 
   update                    Check GitHub packs and npm/PyPI MCPs for updates, pin, and sync
+    --profile <name>        Update using a specific profile
     --dry-run               Preview available updates without writing
 
   doctor                    Verify prerequisites, auto mode, guardrails, skills, and MCP pins
-  list                      Show detected harnesses, active packs, and pinned MCP servers
+    --profile <name>        Verify against a specific profile
+  list                      Show detected harnesses, active profile, packs, and pinned MCPs
+    --profile <name>        Inspect a specific profile
 
-  push [owner/repo]         Push config.json + lockfile to your private sync repo
+  push [owner/repo]         Push config.json (all profiles) + lockfile to your private sync repo
   pull [owner/repo]         Pull config.json + lockfile and sync this machine
+    --profile <name>        Select and persist this machine's active profile ("default" for base)
 `;
 
 function collectMultiFlag(args: string[], flag: string): string[] {
@@ -82,6 +110,7 @@ async function main(): Promise<void> {
       options: {
         pack: { type: "string", multiple: true },
         remote: { type: "string" },
+        profile: { type: "string" },
         force: { type: "boolean", default: false },
         "no-sync": { type: "boolean", default: false },
         "dry-run": { type: "boolean", default: false },
@@ -91,6 +120,7 @@ async function main(): Promise<void> {
     const out = await runInit(paths, {
       packs: parsed.values.pack,
       remoteRepo: parsed.values.remote,
+      profile: parsed.values.profile,
       force: parsed.values.force,
       noSync: parsed.values["no-sync"],
       dryRun: parsed.values["dry-run"],
@@ -105,6 +135,7 @@ async function main(): Promise<void> {
       args: rest,
       allowPositionals: true,
       options: {
+        profile: { type: "string" },
         "dry-run": { type: "boolean", default: false },
         "no-sync": { type: "boolean", default: false },
         offline: { type: "boolean", default: false }
@@ -112,9 +143,10 @@ async function main(): Promise<void> {
     });
     const target = parsed.positionals[0];
     if (!target) {
-      throw new Error("Usage: npx vibepack add <pack>");
+      throw new Error("Usage: npx vibepack add <pack> [--profile <name>]");
     }
     const out = await runAddPack(paths, target, {
+      profile: parsed.values.profile,
       dryRun: parsed.values["dry-run"],
       noSync: parsed.values["no-sync"],
       offline: parsed.values.offline
@@ -128,6 +160,7 @@ async function main(): Promise<void> {
       args: rest,
       allowPositionals: true,
       options: {
+        profile: { type: "string" },
         "dry-run": { type: "boolean", default: false },
         "no-sync": { type: "boolean", default: false },
         offline: { type: "boolean", default: false }
@@ -135,15 +168,102 @@ async function main(): Promise<void> {
     });
     const target = parsed.positionals[0];
     if (!target) {
-      throw new Error("Usage: npx vibepack remove <pack>");
+      throw new Error("Usage: npx vibepack remove <pack> [--profile <name>]");
     }
     const out = await runRemovePack(paths, target, {
+      profile: parsed.values.profile,
       dryRun: parsed.values["dry-run"],
       noSync: parsed.values["no-sync"],
       offline: parsed.values.offline
     });
     console.log(out);
     return;
+  }
+
+  if (cmd === "profile" || cmd === "profiles") {
+    const sub = rest[0] ?? "list";
+    const subRest = rest.slice(1);
+
+    if (sub === "list" || sub === "ls") {
+      console.log(runProfileList(paths));
+      return;
+    }
+
+    if (sub === "create" || sub === "add") {
+      const parsed = parseArgs({
+        args: subRest,
+        allowPositionals: true,
+        options: {
+          description: { type: "string" },
+          use: { type: "boolean", default: false },
+          "dry-run": { type: "boolean", default: false },
+          "no-sync": { type: "boolean", default: false },
+          offline: { type: "boolean", default: false }
+        }
+      });
+      const name = parsed.positionals[0];
+      if (!name) {
+        throw new Error("Usage: npx vibepack profile create <name> [--description <text>] [--use]");
+      }
+      const out = await runProfileCreate(paths, name, {
+        description: parsed.values.description,
+        use: parsed.values.use,
+        dryRun: parsed.values["dry-run"],
+        noSync: parsed.values["no-sync"],
+        offline: parsed.values.offline
+      });
+      console.log(out);
+      return;
+    }
+
+    if (sub === "use" || sub === "switch") {
+      const parsed = parseArgs({
+        args: subRest,
+        allowPositionals: true,
+        options: {
+          none: { type: "boolean", default: false },
+          "dry-run": { type: "boolean", default: false },
+          "no-sync": { type: "boolean", default: false },
+          offline: { type: "boolean", default: false }
+        }
+      });
+      const name = parsed.values.none ? null : parsed.positionals[0];
+      if (name === undefined) {
+        throw new Error("Usage: npx vibepack profile use <name|default> | --none");
+      }
+      const out = await runProfileUse(paths, name, {
+        dryRun: parsed.values["dry-run"],
+        noSync: parsed.values["no-sync"],
+        offline: parsed.values.offline
+      });
+      console.log(out);
+      return;
+    }
+
+    if (sub === "remove" || sub === "rm" || sub === "delete") {
+      const parsed = parseArgs({
+        args: subRest,
+        allowPositionals: true,
+        options: {
+          "dry-run": { type: "boolean", default: false },
+          "no-sync": { type: "boolean", default: false },
+          offline: { type: "boolean", default: false }
+        }
+      });
+      const name = parsed.positionals[0];
+      if (!name) {
+        throw new Error("Usage: npx vibepack profile remove <name>");
+      }
+      const out = await runProfileRemove(paths, name, {
+        dryRun: parsed.values["dry-run"],
+        noSync: parsed.values["no-sync"],
+        offline: parsed.values.offline
+      });
+      console.log(out);
+      return;
+    }
+
+    throw new Error("Usage: npx vibepack profile <list|create|use|remove> ...");
   }
 
   if (cmd === "mcp") {
@@ -162,6 +282,7 @@ async function main(): Promise<void> {
           arg: { type: "string", multiple: true },
           "env-var": { type: "string", multiple: true },
           harness: { type: "string", multiple: true },
+          profile: { type: "string" },
           all: { type: "boolean", default: false },
           "dry-run": { type: "boolean", default: false },
           "no-sync": { type: "boolean", default: false },
@@ -224,6 +345,7 @@ async function main(): Promise<void> {
       }
 
       const out = await runAddMcp(paths, spec, {
+        profile: parsed.values.profile,
         dryRun: parsed.values["dry-run"],
         noSync: parsed.values["no-sync"],
         offline: parsed.values.offline
@@ -237,6 +359,7 @@ async function main(): Promise<void> {
         args: subRest,
         allowPositionals: true,
         options: {
+          profile: { type: "string" },
           "dry-run": { type: "boolean", default: false },
           "no-sync": { type: "boolean", default: false },
           offline: { type: "boolean", default: false }
@@ -244,9 +367,10 @@ async function main(): Promise<void> {
       });
       const name = parsed.positionals[0];
       if (!name) {
-        throw new Error("Usage: npx vibepack mcp remove <name>");
+        throw new Error("Usage: npx vibepack mcp remove <name> [--profile <name>]");
       }
       const out = await runRemoveMcp(paths, name, {
+        profile: parsed.values.profile,
         dryRun: parsed.values["dry-run"],
         noSync: parsed.values["no-sync"],
         offline: parsed.values.offline
@@ -263,11 +387,13 @@ async function main(): Promise<void> {
       args: rest,
       allowPositionals: false,
       options: {
+        profile: { type: "string" },
         "dry-run": { type: "boolean", default: false },
         offline: { type: "boolean", default: false }
       }
     });
     const report = await runSync(paths, {
+      profile: parsed.values.profile,
       dryRun: parsed.values["dry-run"],
       offline: parsed.values.offline
     });
@@ -280,10 +406,12 @@ async function main(): Promise<void> {
       args: rest,
       allowPositionals: false,
       options: {
+        profile: { type: "string" },
         "dry-run": { type: "boolean", default: false }
       }
     });
     const report = await runSync(paths, {
+      profile: parsed.values.profile,
       dryRun: parsed.values["dry-run"],
       refresh: true
     });
@@ -292,7 +420,16 @@ async function main(): Promise<void> {
   }
 
   if (cmd === "doctor") {
-    const report = await runDoctor(paths);
+    const parsed = parseArgs({
+      args: rest,
+      allowPositionals: false,
+      options: {
+        profile: { type: "string" }
+      }
+    });
+    const report = await runDoctor(paths, {
+      profile: parsed.values.profile
+    });
     console.log(formatDoctorReport(report));
     if (report.failed > 0) {
       process.exitCode = 1;
@@ -301,7 +438,14 @@ async function main(): Promise<void> {
   }
 
   if (cmd === "list" || cmd === "ls") {
-    console.log(runList(paths));
+    const parsed = parseArgs({
+      args: rest,
+      allowPositionals: false,
+      options: {
+        profile: { type: "string" }
+      }
+    });
+    console.log(runList(paths, { profile: parsed.values.profile }));
     return;
   }
 
@@ -315,11 +459,13 @@ async function main(): Promise<void> {
       args: rest,
       allowPositionals: true,
       options: {
+        profile: { type: "string" },
         "dry-run": { type: "boolean", default: false },
         "no-sync": { type: "boolean", default: false }
       }
     });
     const out = await runPull(paths, parsed.positionals[0], {
+      profile: parsed.values.profile,
       dryRun: parsed.values["dry-run"],
       noSync: parsed.values["no-sync"]
     });

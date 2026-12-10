@@ -1,12 +1,14 @@
 import type { VibepackPaths } from "../paths.js";
-import { createDefaultConfig, loadUserConfig, saveUserConfig } from "../config.js";
+import { createDefaultConfig, loadState, loadUserConfig, saveState, saveUserConfig } from "../config.js";
 import { DEFAULT_BUILTIN_PACKS } from "../packs/builtins.js";
+import { assertValidProfileName } from "../profiles.js";
 import { detectHarnesses } from "../harnesses/detect.js";
 import { formatSyncReport, runSync } from "./sync.js";
 
 export interface InitOptions {
   packs?: string[];
   remoteRepo?: string;
+  profile?: string;
   force?: boolean;
   noSync?: boolean;
   dryRun?: boolean;
@@ -19,6 +21,7 @@ export async function runInit(paths: VibepackPaths, options?: InitOptions): Prom
     return `Config already exists at ${paths.configFile}. Pass --force to overwrite, or run \`npx vibepack sync\`.`;
   }
 
+  const profile = options?.profile ? assertValidProfileName(options.profile) : undefined;
   const detections = detectHarnesses(paths);
   const installed = detections.filter((d) => d.installed).map((d) => d.id);
 
@@ -28,9 +31,17 @@ export async function runInit(paths: VibepackPaths, options?: InitOptions): Prom
   if (options?.remoteRepo) {
     config.remote = { repo: options.remoteRepo };
   }
+  if (profile) {
+    config.profiles = { [profile]: {} };
+  }
 
   if (!options?.dryRun) {
     saveUserConfig(paths, config);
+    if (profile) {
+      const state = loadState(paths);
+      state.activeProfile = profile;
+      saveState(paths, state);
+    }
   }
 
   const lines = [
@@ -40,12 +51,16 @@ export async function runInit(paths: VibepackPaths, options?: InitOptions): Prom
     `Detected harnesses: ${installed.length > 0 ? installed.join(", ") : "(none yet)"}`,
     `Packs: ${config.packs.join(", ")}`
   ];
+  if (profile) {
+    lines.push(`Active profile: ${profile}`);
+  }
 
   if (!options?.noSync) {
     lines.push("");
     const report = await runSync(paths, {
       dryRun: options?.dryRun,
       offline: options?.offline,
+      profile: profile ?? null,
       configOverride: options?.dryRun ? config : undefined
     });
     lines.push(formatSyncReport(report));

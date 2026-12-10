@@ -17,7 +17,9 @@ const SAMPLE_POLICY: GuardrailPolicy = {
     { cmd: ["git", "reset", "--hard"] },
     { cmd: ["find"], withAnyFlag: ["-delete", "-exec"] }
   ],
-  allowMcp: ["fetch/*"],
+  allowMcp: ["fetch/*", "hypervibe/*"],
+  askMcp: ["hypervibe/hv_deploy", "hypervibe/hv_apply"],
+  denyMcp: ["hypervibe/hv_destroy"],
   allowNativeWeb: true
 };
 
@@ -26,6 +28,10 @@ describe("permission guardrail compiler", () => {
     const out = compileAgyPermissions(SAMPLE_POLICY);
     expect(out.agentMode).toBe("auto");
     expect(out.allow).toContain("mcp(fetch/*)");
+    expect(out.allow).toContain("mcp(hypervibe/*)");
+    expect(out.ask).toContain("mcp(hypervibe/hv_deploy)");
+    expect(out.ask).toContain("mcp(hypervibe/hv_apply)");
+    expect(out.deny).toContain("mcp(hypervibe/hv_destroy)");
     expect(out.allow).toContain("command(gh pr view)");
     expect(out.allow).toContain("command(gh pr list)");
     expect(out.allow).toContain("command(git status)");
@@ -41,6 +47,11 @@ describe("permission guardrail compiler", () => {
     expect(out.defaultMode).toBe("auto");
     expect(out.allow).toContain("WebSearch");
     expect(out.allow).toContain("WebFetch");
+    expect(out.allow).toContain("mcp__fetch__*");
+    expect(out.allow).toContain("mcp__hypervibe__*");
+    expect(out.ask).toContain("mcp__hypervibe__hv_deploy");
+    expect(out.ask).toContain("mcp__hypervibe__hv_apply");
+    expect(out.deny).toContain("mcp__hypervibe__hv_destroy");
     expect(out.allow).toContain("Bash(gh pr view *)");
     expect(out.ask).toContain("Bash(git push *--force*)");
     expect(out.ask).toContain("Bash(git push -f *)");

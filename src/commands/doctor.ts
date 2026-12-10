@@ -2,9 +2,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { VibepackPaths } from "../paths.js";
-import { loadLockfile, loadUserConfig } from "../config.js";
+import { loadLockfile, loadState, loadUserConfig } from "../config.js";
 import { loadPack } from "../packs/loader.js";
 import { composeVibe } from "../packs/composer.js";
+import { resolveActiveProfile, resolveEffectiveConfig } from "../profiles.js";
 import { resolveMcps } from "../mcp/resolver.js";
 import { detectHarnesses } from "../harnesses/detect.js";
 import { checkAgy, type DoctorCheckResult } from "../harnesses/agy.js";
@@ -30,14 +31,15 @@ export async function runDoctor(
     which?: (cmd: string, envPath?: string) => string | null;
     env?: NodeJS.ProcessEnv;
     skipCrossReviewModelCheck?: boolean;
+    profile?: string | null;
   }
 ): Promise<DoctorReport> {
   const findBin = options?.which ?? whichCommand;
   const env = options?.env ?? process.env;
   const sections: DoctorSection[] = [];
 
-  const config = loadUserConfig(paths);
-  if (!config) {
+  const rawConfig = loadUserConfig(paths);
+  if (!rawConfig) {
     return {
       sections: [
         {
@@ -56,11 +58,41 @@ export async function runDoctor(
     };
   }
 
+  const state = loadState(paths);
+  let activeProfile: string | undefined;
+  let config = rawConfig;
+  let excludeMcps = new Set<string>();
+  try {
+    activeProfile = resolveActiveProfile(options?.profile, state.activeProfile);
+    const resolved = resolveEffectiveConfig(rawConfig, activeProfile);
+    config = resolved.config;
+    excludeMcps = resolved.excludeMcps;
+  } catch (err) {
+    return {
+      sections: [
+        {
+          title: "Profile",
+          checks: [{ status: "fail", message: (err as Error).message }]
+        }
+      ],
+      passed: 0,
+      warned: 0,
+      failed: 1
+    };
+  }
+
+  if (activeProfile) {
+    sections.push({
+      title: "Profile",
+      checks: [{ status: "pass", message: `active profile "${activeProfile}"` }]
+    });
+  }
+
   const lock = loadLockfile(paths);
   const packs = config.packs.map((ref) =>
     loadPack(ref, { homeDir: paths.homeDir, packsCacheDir: paths.packsCacheDir, lockfile: lock })
   );
-  const vibe = composeVibe(config, packs);
+  const vibe = composeVibe(config, packs, { excludeMcps });
   const mcpResolution = await resolveMcps(vibe.mcps, lock, { offline: true });
 
   // 1. Prerequisites
