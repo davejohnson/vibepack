@@ -25,9 +25,47 @@
   --label-rule: #15110b;
   --label-quiet: #575349;
   --tape: #1235c4;
+  --tape-press: #0c2798;
+  --focus: #1235c4;
+  --shadow: 58 40 16;
+  color-scheme: light;
   --edge: clamp(1.25rem, 4vw, 4rem);
   --sans: "Archivo", "Helvetica Neue", Arial, sans-serif;
   --mono: "Plex Mono", ui-monospace, Menlo, monospace;
+}
+
+/* Night: the same carton with the lights off. The board goes dark, the print
+   turns kraft-coloured, and labels become a lighter board tone, not glaring white.
+   Follows the system setting unless the visitor picks one with the header button. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --board: #1c150d;
+    --board-shade: #3b2e1f;
+    --ink: #f1e0c3;
+    --ink-on-board: #cdb18b;
+    --label: #30261a;
+    --label-rule: #a39075;
+    --label-quiet: #b9a98f;
+    --tape: #2d52e3;
+    --tape-press: #4467f0;
+    --focus: #a9b9ff;
+    --shadow: 0 0 0;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --board: #1c150d;
+  --board-shade: #3b2e1f;
+  --ink: #f1e0c3;
+  --ink-on-board: #cdb18b;
+  --label: #30261a;
+  --label-rule: #a39075;
+  --label-quiet: #b9a98f;
+  --tape: #2d52e3;
+  --tape-press: #4467f0;
+  --focus: #a9b9ff;
+  --shadow: 0 0 0;
+  color-scheme: dark;
 }
 
 * { box-sizing: border-box; }
@@ -42,8 +80,7 @@ body {
   font-stretch: 100%;
 }
 ::selection { background: var(--tape); color: #fff; }
-:focus-visible { outline: 3px solid var(--tape); outline-offset: 3px; border-radius: 2px; }
-.sheet :focus-visible, .label :focus-visible { outline-color: var(--tape); }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; border-radius: 2px; }
 
 a { color: inherit; text-decoration-thickness: 0.09em; text-underline-offset: 0.2em; }
 a:hover { text-decoration-thickness: 0.18em; }
@@ -70,8 +107,19 @@ h1, .sheet-head h2, .follow h2, .mark {
   padding: 1.5rem var(--edge) 0;
 }
 .mark { font-size: 1.75rem; text-decoration: none; }
-.top nav { display: flex; flex-wrap: wrap; gap: 0.25rem 1.75rem; font-weight: 500; }
+.top nav { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 1.75rem; font-weight: 500; }
 .top nav a { padding: 0.35rem 0; }
+.theme {
+  border: 2px solid var(--ink);
+  border-radius: 3px;
+  background: none;
+  color: inherit;
+  font: 600 0.9375rem/1 var(--sans);
+  padding: 0.4rem 0.7rem;
+  cursor: pointer;
+}
+.theme:hover { background: var(--ink); color: var(--board); }
+.theme[hidden] { display: none; }
 
 main { padding: 0 var(--edge); }
 
@@ -94,7 +142,7 @@ h1 { font-size: clamp(2.75rem, 7.2vw, 6.25rem); max-width: 17ch; }
   max-width: 100%;
   background: var(--label);
   border-radius: 3px;
-  box-shadow: 0 1px 2px rgb(58 40 16 / 0.35);
+  box-shadow: 0 1px 2px rgb(var(--shadow) / 0.35);
   overflow: hidden;
 }
 .cmd code {
@@ -115,14 +163,14 @@ h1 { font-size: clamp(2.75rem, 7.2vw, 6.25rem); max-width: 17ch; }
   font: 600 0.875rem/1 var(--sans);
   cursor: pointer;
 }
-.cmd button:hover { background: #0c2798; }
+.cmd button:hover { background: var(--tape-press); }
 .cmd button:focus-visible { outline-offset: -4px; outline-color: #fff; }
 
 /* The shipping label. */
 .label {
   background: var(--label);
   border-radius: 6px;
-  box-shadow: 0 2px 3px rgb(58 40 16 / 0.3), 0 14px 28px -14px rgb(58 40 16 / 0.55);
+  box-shadow: 0 2px 3px rgb(var(--shadow) / 0.3), 0 14px 28px -14px rgb(var(--shadow) / 0.55);
   transform: rotate(1.2deg);
   font-size: 1rem;
 }
@@ -141,7 +189,7 @@ h1 { font-size: clamp(2.75rem, 7.2vw, 6.25rem); max-width: 17ch; }
 .sheet {
   background: var(--label);
   border-radius: 6px;
-  box-shadow: 0 2px 3px rgb(58 40 16 / 0.3), 0 18px 34px -18px rgb(58 40 16 / 0.55);
+  box-shadow: 0 2px 3px rgb(var(--shadow) / 0.3), 0 18px 34px -18px rgb(var(--shadow) / 0.55);
   padding: clamp(1.25rem, 3vw, 2.5rem);
   scroll-margin-top: 1rem;
 }
@@ -220,7 +268,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
   padding: 0.4rem 1.25rem;
   background: var(--label);
   border-radius: 4px;
-  box-shadow: 0 1px 2px rgb(58 40 16 / 0.35);
+  box-shadow: 0 1px 2px rgb(var(--shadow) / 0.35);
   gap: 0;
 }
 .parts div { grid-template-columns: 8.5rem minmax(0, 1fr); padding: 0.8rem 0; }

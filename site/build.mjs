@@ -100,6 +100,8 @@ const html = `<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>vibepack: the same agent setup in Claude Code, Codex and Antigravity</title>
 <meta name="description" content="A command-line tool that writes one set of rules, skills, MCP servers and guardrails into Claude Code, Codex and Antigravity, with every version pinned.">
+<meta name="color-scheme" content="light dark">
+<script>try { var t = localStorage.getItem("theme"); if (t === "dark" || t === "light") document.documentElement.dataset.theme = t; } catch (e) {}</script>
 <link rel="preload" href="fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="site.css">
 </head>
@@ -111,6 +113,7 @@ const html = `<!doctype html>
     <a href="#follow">Follow a pack</a>
     <a href="#publish">Publish your own</a>
     <a href="${repoUrl}">Source on GitHub</a>
+    <button class="theme" type="button" hidden></button>
   </nav>
 </header>
 
@@ -219,6 +222,24 @@ ${listedSheet}
 </footer>
 
 <script>
+(() => {
+  const root = document.documentElement;
+  const button = document.querySelector(".theme");
+  const system = matchMedia("(prefers-color-scheme: dark)");
+  const current = () => root.dataset.theme || (system.matches ? "dark" : "light");
+  const label = () => {
+    button.textContent = current() === "dark" ? "Day" : "Night";
+    button.setAttribute("aria-label", current() === "dark" ? "Switch to day colours" : "Switch to night colours");
+  };
+  button.hidden = false;
+  label();
+  system.addEventListener("change", label);
+  button.addEventListener("click", () => {
+    root.dataset.theme = current() === "dark" ? "light" : "dark";
+    try { localStorage.setItem("theme", root.dataset.theme); } catch {}
+    label();
+  });
+})();
 document.addEventListener("click", async (e) => {
   const b = e.target.closest("button[data-copy]");
   if (!b) return;
