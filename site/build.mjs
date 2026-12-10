@@ -180,7 +180,7 @@ ${listedSheet}
   <section class="follow publish" id="publish">
     <div class="follow-intro">
       <h2>Publish your own</h2>
-      <p>You publish a pack by pushing it to GitHub. There is nothing to upload and no account to create here.</p>
+      <p>A pack is a folder of plain text files in a GitHub repository. You publish it by pushing. There is nothing to upload and no account to create here.</p>
       <p>${
         listed.length
           ? "Listed packs appear on this page once someone has read them."
@@ -189,20 +189,22 @@ ${listedSheet}
     </div>
     <ol>
       <li>
-        <h3>Put it in a repository of its own</h3>
-        <pre class="tree">my-pack/
-  skills/
-    tidy-commits/
-      SKILL.md
-  guidance/
-    code-style.md
-  vibepack.json</pre>
-        <p>Skills and guidance are enough. Add <code>vibepack.json</code> to set a name, version and description, or to include rules, MCP servers or permissions.</p>
+        <h3>Start one</h3>
+        ${command("npx vibepack new my-pack")}
+        <p>Creates a folder with a working example of each part, and a readme that explains them. Keep the parts you want and delete the rest. A pack with one skill is still a pack.</p>
+        <dl class="parts">
+          <div><dt><code>rules.md</code></dt><dd><b>Rules.</b> Standing instructions every agent reads at the start of every session. Keep them short.</dd></div>
+          <div><dt><code>skills/</code></dt><dd><b>Skills.</b> Instructions for one kind of task. An agent loads a skill only when the task matches its description, so it can be long.</dd></div>
+          <div><dt><code>guidance/</code></dt><dd><b>Guidance.</b> Longer reference notes, such as a checklist. Agents read one when a rule points to it.</dd></div>
+          <div><dt><code>vibepack.json</code></dt><dd><b>The label.</b> The pack's name, version and description, plus anything that is not a text file: MCP servers to install, commands agents must ask before running, and tools the pack needs.</dd></div>
+        </dl>
+        <p>Or start from a pack you already like. This makes an editable copy of it under your own name:</p>
+        ${command("npx vibepack new my-pack --from gh:owner/repo")}
       </li>
       <li>
         <h3>Check it</h3>
         ${command("npx vibepack publish")}
-        <p>Run it inside the repository. It shows what followers will get, flags anything that would stop them, and prints the line they use to follow you. It changes nothing and sends nothing.</p>
+        <p>Run it inside the folder once you have pushed it to GitHub. It shows what followers will get, flags anything that would stop them, and prints the line they use to follow you. It changes nothing and sends nothing.</p>
       </li>
       <li>
         <h3>Share it</h3>

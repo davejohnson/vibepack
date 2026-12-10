@@ -211,20 +211,22 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .follow h3 { font-size: 1.25rem; font-weight: 700; margin-bottom: 0.7rem; }
 .follow li p { margin-top: 0.7rem; color: var(--ink-on-board); max-width: 32rem; }
 .follow li .cmd { justify-self: start; }
+.follow li p + .cmd { margin-top: 0.7rem; }
 
 .publish { padding-bottom: clamp(3rem, 6vw, 5rem); }
 .follow li p.first { margin-top: 0; }
-.tree {
-  margin: 0;
-  justify-self: start;
-  max-width: 100%;
-  overflow-x: auto;
-  padding: 0.8rem 1.1rem;
+.parts {
+  margin-top: 1.1rem;
+  padding: 0.4rem 1.25rem;
   background: var(--label);
-  border-radius: 3px;
+  border-radius: 4px;
   box-shadow: 0 1px 2px rgb(58 40 16 / 0.35);
-  font: 400 0.875rem/1.5 var(--mono);
+  gap: 0;
 }
+.parts div { grid-template-columns: 8.5rem minmax(0, 1fr); padding: 0.8rem 0; }
+.parts div + div { border-top: 1px solid var(--label-rule); }
+.parts dt { color: var(--ink); }
+.parts dd { font-size: 0.9688rem; line-height: 1.45; }
 .community { margin-top: clamp(4rem, 9vw, 7.5rem); }
 
 footer {
@@ -249,7 +251,7 @@ footer {
 }
 
 @media (max-width: 30rem) {
-  dl div { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  dl div, .parts div { grid-template-columns: minmax(0, 1fr); gap: 0; }
   dl { gap: 0.6rem; }
   .cmd code { font-size: 0.8125rem; padding-inline: 0.7rem; }
   .follow li { grid-template-columns: 2.25rem minmax(0, 1fr); }

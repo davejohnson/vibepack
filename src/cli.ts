@@ -18,6 +18,8 @@ import {
 } from "./commands/manage.js";
 import { runPull, runPush } from "./commands/remote.js";
 import { formatPublishReport, runPublish } from "./commands/publish.js";
+import { formatNewReport, runNew } from "./commands/new.js";
+import { loadPack } from "./packs/loader.js";
 
 const HELP = `vibepack — portable vibe packs, version-pinned MCPs, and auto-mode guardrails
 for Antigravity (agy), Claude Code, and Codex.
@@ -75,6 +77,8 @@ Commands:
   list                      Show detected harnesses, active profile, packs, and pinned MCPs
     --profile <name>        Inspect a specific profile
 
+  new <name>                Create a starter pack in a new folder, with every file explained
+    --from <pack>           Start from an editable copy of an existing pack (builtin:<name>, gh:owner/repo)
   publish [path]            Check a pack you wrote can be followed, and show how to share it
                             (read-only; run it in the pack's repository)
 
@@ -420,6 +424,17 @@ async function main(): Promise<void> {
       refresh: true
     });
     console.log(formatSyncReport(report));
+    return;
+  }
+
+  if (cmd === "new") {
+    const parsed = parseArgs({ args: rest, allowPositionals: true, options: { from: { type: "string" } } });
+    const name = parsed.positionals[0];
+    if (!name) throw new Error("Give the pack a name, for example: npx vibepack new my-pack");
+    const from = parsed.values.from
+      ? loadPack(parsed.values.from, { homeDir: paths.homeDir, packsCacheDir: paths.packsCacheDir, refresh: true })
+      : undefined;
+    console.log(formatNewReport(runNew(name, { from })));
     return;
   }
 

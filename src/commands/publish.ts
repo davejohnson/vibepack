@@ -3,6 +3,7 @@ import path from "node:path";
 import { loadPackFromDir } from "../packs/loader.js";
 import { describePackContents, type PackContentLine } from "../packs/describe.js";
 import { runCommand, type ExecResult } from "../utils/exec.js";
+import { STARTER_GUIDANCE, STARTER_RULE_MARKER, STARTER_SKILL } from "./new.js";
 
 export const LISTING_REPO = "davejohnson/vibepack";
 
@@ -50,6 +51,15 @@ export function runPublish(dir: string, options?: { run?: Run }): PublishReport 
 
   if (report.contents.length === 0) {
     report.problems.push("This pack is empty. Add a skills folder, a guidance folder or a vibepack.json first.");
+  }
+  const starterLeft =
+    pack.skills.some((s) => s.name === STARTER_SKILL) ||
+    pack.guidance.some((g) => g.relativePath === STARTER_GUIDANCE) ||
+    pack.rules.some((r) => r.content.includes(STARTER_RULE_MARKER));
+  if (starterLeft) {
+    report.problems.push(
+      "The starter examples from `vibepack new` are still here. Replace or delete the example rule, skill and guidance so followers do not get placeholders."
+    );
   }
   if (!hasManifest) {
     report.notes.push(

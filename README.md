@@ -30,7 +30,17 @@ npx vibepack doctor
 
 ## Publish a pack
 
-A pack is a GitHub repository with a `skills` folder, a `guidance` folder, or a `vibepack.json`. From inside it, run:
+Start with a working example of every part:
+
+```bash
+npx vibepack new my-pack
+```
+
+That creates `rules.md` (instructions agents read every session), a `skills` folder (instructions for one kind of task, loaded when it matches), a `guidance` folder (longer notes a rule can point to) and `vibepack.json` (name, version, description, and any MCP servers, command permissions or required tools). The generated readme explains each one. Delete what you do not need.
+
+To start from a pack you already like, add `--from builtin:<name>` or `--from gh:owner/repo` for an editable copy of it.
+
+Once it is pushed to GitHub, run this from inside it:
 
 ```bash
 npx vibepack publish
