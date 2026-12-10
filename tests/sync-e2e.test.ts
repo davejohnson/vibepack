@@ -219,6 +219,7 @@ describe("end-to-end sync, lockstep MCP updates, pruning, and agent-setup compat
     expect(crossReviewTarget.startsWith(path.join(paths.compiledDir, "skills"))).toBe(true);
     expect(fs.existsSync(path.join(paths.claude.skillsDir, "cross-review", "scripts", "peer-review.sh"))).toBe(true);
     expect(fs.existsSync(path.join(paths.claude.skillsDir, "product-design", "SKILL.md"))).toBe(true);
+    expect(fs.existsSync(path.join(paths.claude.skillsDir, "visual-design", "SKILL.md"))).toBe(true);
     expect(fs.existsSync(path.join(paths.sharedGuidanceDir, "bug-fixes.md"))).toBe(true);
     expect(fs.readFileSync(path.join(paths.sharedGuidanceDir, "bug-fixes.md"), "utf8")).toContain("Evidence for bug fixes");
 
