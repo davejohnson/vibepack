@@ -46,7 +46,7 @@ Once it is pushed to GitHub, run this from inside it:
 npx vibepack publish
 ```
 
-It shows what followers will get, flags anything that would stop them, and prints the line they use to follow you (`npx vibepack add gh:owner/repo`). For a public repository it also prints a link that asks for the pack to be listed on vibepack.dev. The command changes nothing and sends nothing.
+It shows what followers will get, flags anything that would stop them, and prints the line they use to follow you (`npx vibepack add gh:owner/repo`). For a public repository it also prints a link that asks for the pack to be listed on vibepack.sh. The command changes nothing and sends nothing.
 
 ## Multi-machine sync & named profiles
 
