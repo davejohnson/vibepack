@@ -11,7 +11,7 @@ import {
   saveUserConfig
 } from "../config.js";
 import { listBuiltinPacks } from "../packs/builtins.js";
-import { loadPack } from "../packs/loader.js";
+import { loadPack, loadPacks } from "../packs/loader.js";
 import { composeVibe } from "../packs/composer.js";
 import {
   assertValidProfileName,
@@ -74,11 +74,17 @@ export async function runAddPack(
   const targetProfile = options?.profile ? assertValidProfileName(options.profile) : undefined;
 
   // Validate pack loads cleanly before saving
-  const loaded = loadPack(ref, {
-    homeDir: paths.homeDir,
-    packsCacheDir: paths.packsCacheDir,
-    lockfile: lock
-  });
+  // Check it alongside what is already followed, the way sync will load it: a pack
+  // followed directly takes the place of the copy a bundle would bring.
+  // Without --profile the pack joins the shared list, and this machine will load it under its active profile.
+  const checkedProfile = targetProfile ?? state.activeProfile;
+  const targetEntry = checkedProfile ? config.profiles?.[checkedProfile] : undefined;
+  const excluded = new Set(targetEntry?.excludePacks ?? []);
+  excluded.delete(ref);
+  const alreadyFollowed = [...config.packs.filter((p) => !excluded.has(p)), ...(targetEntry?.packs ?? [])];
+  const loadOptions = { homeDir: paths.homeDir, packsCacheDir: paths.packsCacheDir, lockfile: lock };
+  const loaded = loadPack(ref, loadOptions);
+  loadPacks([...alreadyFollowed.filter((p) => p !== loaded.id), loaded.id], { ...loadOptions, exclude: excluded });
 
   if (targetProfile) {
     const profile = ensureProfileEntry(config, targetProfile);
@@ -554,11 +560,14 @@ export function runList(paths: VibepackPaths, options?: { profile?: string | nul
   }
 
   const activeProfile = resolveActiveProfile(options?.profile, state.activeProfile);
-  const { config, excludeMcps } = resolveEffectiveConfig(rawConfig, activeProfile);
+  const { config, excludeMcps, excludePacks } = resolveEffectiveConfig(rawConfig, activeProfile);
 
-  const packs = config.packs.map((ref) =>
-    loadPack(ref, { homeDir: paths.homeDir, packsCacheDir: paths.packsCacheDir, lockfile: lock })
-  );
+  const packs = loadPacks(config.packs, {
+    homeDir: paths.homeDir,
+    packsCacheDir: paths.packsCacheDir,
+    lockfile: lock,
+    exclude: excludePacks
+  });
   const vibe = composeVibe(config, packs, { excludeMcps });
 
   lines.push("");
@@ -573,7 +582,9 @@ export function runList(paths: VibepackPaths, options?: { profile?: string | nul
   lines.push(`Active packs (${packs.length}):`);
   for (const p of packs) {
     const locked = lock.packs[p.id];
-    const ver = locked?.commit ? locked.commit.slice(0, 7) : p.manifest.version;
+    // An included pack comes with the pack that includes it, not from its own pin.
+    const commit = p.includedBy ? p.commit : locked?.commit;
+    const ver = commit ? commit.slice(0, 7) : p.manifest.version;
     lines.push(`  - ${p.id} @ ${ver}${p.manifest.description ? ` — ${p.manifest.description}` : ""}`);
   }
 

@@ -1,5 +1,7 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
+import { resolveInclude } from "../packs/loader.js";
 import { runCommand } from "../utils/exec.js";
 import type { LoadedPack, PackManifest } from "../types.js";
 
@@ -13,6 +15,8 @@ export interface NewPackResult {
   basedOn?: string;
   files: string[];
   gitInitialized: boolean;
+  /** Packs the original included from its own repository, which a copy cannot include. */
+  leftOut?: string[];
 }
 
 function starterFiles(name: string): Record<string, string> {
@@ -128,7 +132,10 @@ function safeFileName(id: string): string {
 }
 
 /** An editable copy of an existing pack: its text as files, the rest in vibepack.json. */
-function filesFromPack(name: string, source: LoadedPack): { files: Record<string, string>; skillDirs: Array<[string, string]> } {
+function filesFromPack(
+  name: string,
+  source: LoadedPack
+): { files: Record<string, string>; skillDirs: Array<[string, string]>; leftOut: string[] } {
   const files: Record<string, string> = {};
   const manifest: PackManifest = {
     schemaVersion: 1,
@@ -158,10 +165,22 @@ function filesFromPack(name: string, source: LoadedPack): { files: Record<string
   if (source.mcps.length) manifest.mcps = source.mcps;
   if (source.guardrails) manifest.guardrails = source.guardrails;
   if (source.prerequisites.length) manifest.prerequisites = source.prerequisites;
+  // The copy lives somewhere else. It keeps built-in includes, and neighbours on this
+  // disk by their full path. Neighbours in someone else's repository cannot be included
+  // from outside it, so those are reported for the author to follow separately.
+  const leftOut: string[] = [];
+  const kept: string[] = [];
+  const anywhere = { homeDir: os.homedir(), packsCacheDir: "" };
+  for (const entry of source.manifest.includes ?? []) {
+    const id = resolveInclude(source, entry, anywhere).id;
+    if (id.startsWith("gh:")) leftOut.push(id);
+    else kept.push(id);
+  }
+  if (kept.length) manifest.includes = kept;
 
   files["vibepack.json"] = `${JSON.stringify(manifest, null, 2)}\n`;
   files["README.md"] = readme(name, source.id);
-  return { files, skillDirs: source.skills.map((s) => [safeFileName(s.name), s.sourceDir]) };
+  return { files, skillDirs: source.skills.map((s) => [safeFileName(s.name), s.sourceDir]), leftOut };
 }
 
 /** Creates a starter pack in a new folder named after the pack. */
@@ -189,7 +208,13 @@ export function runNew(name: string, options?: { cwd?: string; from?: LoadedPack
     written.push(`skills/${skillName}/SKILL.md`);
   }
   const git = runCommand("git", ["init", "--quiet", dir]);
-  return { dir, files: written.sort(), basedOn: options?.from?.id, gitInitialized: git.ok };
+  return {
+    dir,
+    files: written.sort(),
+    basedOn: options?.from?.id,
+    gitInitialized: git.ok,
+    ...(copied?.leftOut.length ? { leftOut: copied.leftOut } : {})
+  };
 }
 
 export function formatNewReport(result: NewPackResult): string {
@@ -214,6 +239,13 @@ export function formatNewReport(result: NewPackResult): string {
     `  cd ${name}`,
     "  npx vibepack add .     (try it on your own machine)",
     "  npx vibepack publish   (check it and get the line people use to follow it)",
+    ...(result.leftOut?.length
+      ? [
+          "",
+          "The original also included packs from its own repository. A copy cannot include those, so follow them separately:",
+          ...result.leftOut.map((ref) => `  npx vibepack add ${ref}`)
+        ]
+      : []),
     ...(result.gitInitialized ? [] : ["", "git was not available, so the folder is not a repository yet."])
   ].join("\n");
 }

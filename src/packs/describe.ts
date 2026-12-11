@@ -21,6 +21,9 @@ function joinList(items: string[]): string {
  */
 export function describePackContents(pack: LoadedPack): PackContentLine[] {
   const lines: PackContentLine[] = [];
+  if (pack.manifest.includes?.length) {
+    lines.push({ label: "Includes", detail: joinList(pack.manifest.includes) });
+  }
   if (pack.rules.length) {
     lines.push({ label: "Rules", detail: `${plural(pack.rules.length, "set", "sets")} of standing instructions` });
   }

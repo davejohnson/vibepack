@@ -147,6 +147,13 @@ export interface PackManifest {
   mcps?: McpSpec[];
   guardrails?: GuardrailPolicy;
   prerequisites?: PrerequisiteSpec[];
+  /**
+   * Other packs this one brings with it. Each entry is `builtin:<name>` or a
+   * path starting `./` or `../` to a pack in the same repository. A pack
+   * cannot include a pack from another repository: followers add that
+   * themselves, so following one pack never installs a second source.
+   */
+  includes?: string[];
 }
 
 export interface LoadedPack {
@@ -154,7 +161,11 @@ export interface LoadedPack {
   source: string;
   manifest: PackManifest;
   rootDir?: string;
+  /** Top of the repository checkout this pack was read from (GitHub packs). */
+  repoDir?: string;
   commit?: string;
+  /** The pack whose `includes` brought this one in, when it was not asked for directly. */
+  includedBy?: string;
   rules: RuleFragment[];
   skills: SkillEntry[];
   guidance: GuidanceEntry[];

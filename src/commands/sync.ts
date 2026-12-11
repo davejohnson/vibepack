@@ -7,7 +7,7 @@ import {
   saveLockfile,
   saveState
 } from "../config.js";
-import { loadPack } from "../packs/loader.js";
+import { loadPacks } from "../packs/loader.js";
 import { composeVibe } from "../packs/composer.js";
 import { collectAllReferencedPacks, resolveActiveProfile, resolveEffectiveConfig } from "../profiles.js";
 import { resolveMcps, type FetchLike } from "../mcp/resolver.js";
@@ -55,7 +55,7 @@ export async function runSync(paths: VibepackPaths, options?: SyncOptions): Prom
   const prevLock = loadLockfile(paths);
   const prevState = loadState(paths);
   const activeProfile = resolveActiveProfile(options?.profile, prevState.activeProfile);
-  const { config, excludeMcps } = resolveEffectiveConfig(rawConfig, activeProfile);
+  const { config, excludeMcps, excludePacks } = resolveEffectiveConfig(rawConfig, activeProfile);
   const backup = createBackupTracker(paths.backupBaseDir);
 
   // 1. Load packs (refreshing GitHub packs when requested), preserving lock entries for other profiles
@@ -69,14 +69,18 @@ export async function runSync(paths: VibepackPaths, options?: SyncOptions): Prom
   }
   const packChanges: Array<{ id: string; from?: string; to: string }> = [];
 
-  for (const packRef of config.packs) {
-    const loaded = loadPack(packRef, {
-      homeDir: paths.homeDir,
-      packsCacheDir: paths.packsCacheDir,
-      lockfile: prevLock,
-      refresh
-    });
+  const loadedPacks = loadPacks(config.packs, {
+    homeDir: paths.homeDir,
+    packsCacheDir: paths.packsCacheDir,
+    lockfile: prevLock,
+    refresh,
+    exclude: excludePacks
+  });
+  for (const loaded of loadedPacks) {
     packs.push(loaded);
+    // Only packs followed directly are pinned. An included neighbour shares the including
+    // pack's commit and a built-in ships with vibepack, so neither can disturb another profile's pin.
+    if (loaded.includedBy) continue;
 
     const prev = prevLock.packs[loaded.id];
     const nextVersion = loaded.commit ? loaded.commit.slice(0, 7) : loaded.manifest.version;
@@ -91,7 +95,6 @@ export async function runSync(paths: VibepackPaths, options?: SyncOptions): Prom
       updatedAt: new Date().toISOString()
     };
   }
-
   // 2. Compose rules, skills, guidance, guardrails, MCPs
   const vibe = composeVibe(config, packs, { excludeMcps });
 
@@ -191,7 +194,7 @@ export function formatSyncReport(report: SyncReport): string {
   lines.push(
     `${prefix}Harnesses: ${report.detectedHarnesses.length > 0 ? report.detectedHarnesses.join(", ") : "(none detected)"}`
   );
-  lines.push(`${prefix}Packs (${report.packs.length}): ${report.packs.map((p) => p.id).join(", ")}`);
+  lines.push(`${prefix}Packs (${report.packs.length}): ${report.packs.map((p) => (p.includedBy ? `${p.id} (included by ${p.includedBy})` : p.id)).join(", ")}`);
 
   if (report.packChanges.length > 0) {
     lines.push("");

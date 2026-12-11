@@ -48,6 +48,30 @@ npx vibepack publish
 
 It shows what followers will get, flags anything that would stop them, and prints the line they use to follow you (`npx vibepack add gh:owner/repo`). For a public repository it also prints a link that asks for the pack to be listed on vibepack.dev. The command changes nothing and sends nothing.
 
+### Several packs in one repository
+
+A pack can sit in a folder of a repository, so one repository can hold a set of them. Followers name the folder:
+
+```bash
+npx vibepack add gh:owner/repo/security
+```
+
+A pack can also bring other packs with it. List them under `includes` in its `vibepack.json`:
+
+```json
+{
+  "name": "everything",
+  "version": "1.0.0",
+  "includes": ["../core", "../security", "builtin:product-design"]
+}
+```
+
+An entry is a built-in pack, or a path starting `./` or `../` to another pack in the same repository. A pack cannot include a pack from a different repository, so following one pack never installs a second source: followers add that themselves. Included packs are installed with the pack that includes them, each one once, and come from the same commit. `vibepack sync` shows which pack brought each in.
+
+A pack followed from GitHub cannot read anything outside its repository: not through its folder, its includes, or links in its files. Folder names in a reference use only letters, numbers, dots, hyphens and underscores.
+
+If you follow a pack directly and another pack also includes it, your direct copy and its pinned version are the one installed. A pack that a profile excludes is not brought back by an include.
+
 ## Multi-machine sync & named profiles
 
 On your primary machine:

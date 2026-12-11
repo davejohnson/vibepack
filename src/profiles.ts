@@ -83,6 +83,8 @@ export interface EffectiveConfigResult {
   config: UserConfig;
   profileName?: string;
   excludeMcps: Set<string>;
+  /** Packs the active profile leaves out, even when another pack includes them. */
+  excludePacks: Set<string>;
 }
 
 export function resolveEffectiveConfig(
@@ -93,7 +95,8 @@ export function resolveEffectiveConfig(
     return {
       config,
       profileName: undefined,
-      excludeMcps: new Set<string>()
+      excludeMcps: new Set<string>(),
+      excludePacks: new Set<string>()
     };
   }
 
@@ -148,7 +151,8 @@ export function resolveEffectiveConfig(
   return {
     config: effective,
     profileName,
-    excludeMcps
+    excludeMcps,
+    excludePacks
   };
 }
 
