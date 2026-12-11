@@ -149,12 +149,27 @@ export function syncSkillsDir(
 export function syncDirectoryCopy(
   srcDir: string,
   dstDir: string,
-  dryRun: boolean
+  dryRun: boolean,
+  options?: { followLinks?: boolean }
 ): void {
   if (dryRun) return;
   fs.rmSync(dstDir, { recursive: true, force: true });
   ensureDir(path.dirname(dstDir));
-  fs.cpSync(srcDir, dstDir, { recursive: true, preserveTimestamps: true });
+  fs.cpSync(srcDir, dstDir, {
+    recursive: true,
+    preserveTimestamps: true,
+    dereference: options?.followLinks ?? false
+  });
+}
+
+/**
+ * A pack that vibepack downloads (built-in or from GitHub) is installed from a
+ * copy taken when a sync succeeds. Nothing installed points into a download,
+ * so fetching a newer version changes nothing until that version has loaded.
+ * A pack on your own disk stays linked, so your edits show up straight away.
+ */
+function isDownloadedPack(sourcePack: string): boolean {
+  return sourcePack.startsWith("builtin:") || sourcePack.startsWith("gh:");
 }
 
 export function materializeBundledSkills(
@@ -164,16 +179,38 @@ export function materializeBundledSkills(
 ): SkillEntry[] {
   const compiledSkillsRoot = path.join(paths.compiledDir, "skills");
   return skills.map((skill) => {
-    if (!skill.sourcePack.startsWith("builtin:")) {
+    if (!isDownloadedPack(skill.sourcePack)) {
       return skill;
     }
     const stableDir = path.join(compiledSkillsRoot, skill.name);
-    syncDirectoryCopy(skill.sourceDir, stableDir, dryRun);
+    // Links inside a downloaded skill were checked to stay inside its repository; copy what they point at.
+    syncDirectoryCopy(skill.sourceDir, stableDir, dryRun, { followLinks: skill.sourcePack.startsWith("gh:") });
     return {
       ...skill,
       sourceDir: stableDir
     };
   });
+}
+
+/**
+ * True when writing or removing `relativePath` under the guidance folder stays
+ * inside that folder: the name does not climb out, and no folder on the way
+ * is a link to somewhere else. The file itself may be a link; it is replaced,
+ * never written through.
+ */
+export function guidanceTargetIsInside(guidanceDir: string, relativePath: string): boolean {
+  if (typeof relativePath !== "string" || relativePath === "" || path.isAbsolute(relativePath)) return false;
+  const parts = relativePath.split(/[\\/]+/);
+  if (parts.some((part) => part === "" || part === "." || part === "..")) return false;
+  const root = fs.existsSync(guidanceDir) ? fs.realpathSync(guidanceDir) : path.resolve(guidanceDir);
+  let dir = root;
+  for (const part of parts.slice(0, -1)) {
+    dir = path.join(dir, part);
+    if (!fs.existsSync(dir)) return true;
+    const real = fs.realpathSync(dir);
+    if (real !== dir) return false;
+  }
+  return true;
 }
 
 export function syncSharedLayer(
@@ -207,9 +244,14 @@ export function syncSharedLayer(
     const content =
       entry.content !== undefined
         ? `${entry.content.trimEnd()}\n`
-        : entry.sourcePath && entry.sourcePack.startsWith("builtin:")
+        : entry.sourcePath && isDownloadedPack(entry.sourcePack)
           ? fs.readFileSync(entry.sourcePath, "utf8")
           : undefined;
+    if (!guidanceTargetIsInside(paths.sharedGuidanceDir, entry.relativePath)) {
+      throw new Error(
+        `Guidance "${entry.relativePath}" from ${entry.sourcePack} would be written outside the guidance folder (${paths.sharedGuidanceDir}). A folder on the way there is a link to somewhere else, or the name climbs out of the folder. Nothing was written.`
+      );
+    }
 
     if (hadLegacyGuidanceSymlink && opts.dryRun) {
       actions.push({
@@ -230,6 +272,8 @@ export function syncSharedLayer(
   for (const oldRel of prevSharedGuidance) {
     if (desiredGuidance.has(oldRel)) continue;
     const oldPath = path.join(paths.sharedGuidanceDir, oldRel);
+    // A record written by an older version, or edited by hand, is not trusted to name a file to delete.
+    if (!guidanceTargetIsInside(paths.sharedGuidanceDir, oldRel)) continue;
     if (pathExists(oldPath)) {
       if (!opts.dryRun) fs.rmSync(oldPath, { force: true });
       actions.push({

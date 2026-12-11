@@ -536,7 +536,21 @@ export function loadPacks(
   }
   const byKey = new Map<string, LoadedPack>();
   const direct: LoadedPack[] = [];
+  const askedFor = new Map<string, string>();
   for (const ref of sourceRefs) {
+    // Decide this before loading: loading a second version would switch the files the first was read from.
+    if (ref.startsWith("gh:")) {
+      const parsed = parseGithubRef(ref);
+      const key = githubKey(ref);
+      const earlier = askedFor.get(key);
+      if (earlier !== undefined) {
+        if (parseGithubRef(earlier).gitRef === parsed.gitRef) continue;
+        throw new Error(
+          `${earlier} and ${ref} are the same pack at two versions. Remove one of them: only one version of a pack can be installed.`
+        );
+      }
+      askedFor.set(key, ref);
+    }
     const pack = loadPack(ref, options);
     const key = packKey(pack);
     if (byKey.has(key)) continue;
