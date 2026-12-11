@@ -74,6 +74,7 @@ export function syncAgy(
     modeField: "agentMode",
     desiredMode: compiledPerms.agentMode,
     upgradeFromModes: ["default", "accept-edits"],
+    skipMode: !agyPersistsMode(compiledPerms.agentMode),
     desiredAllow: compiledPerms.allow,
     desiredAsk: compiledPerms.ask,
     desiredDeny: compiledPerms.deny,
@@ -94,6 +95,18 @@ export function syncAgy(
     }
   };
 }
+
+/**
+ * agy accepts `"agentMode": "auto"` in settings.json but removes it on its next
+ * start, so auto mode can only be requested per session (`agy --mode auto`).
+ * Writing it would make every sync report a change that never sticks.
+ */
+export function agyPersistsMode(mode: string): boolean {
+  return mode !== "auto";
+}
+
+export const AGY_AUTO_MODE_HINT =
+  "agy does not keep auto mode in settings.json; start it with `agy --mode auto` (or a shell alias)";
 
 export interface DoctorCheckResult {
   status: "pass" | "warn" | "fail";
@@ -142,7 +155,9 @@ export function checkAgy(
   if (!settings) {
     results.push({ status: "fail", message: "agy settings.json missing (run `npx vibepack sync`)" });
   } else {
-    if (settings.agentMode === compiledPerms.agentMode) {
+    if (!agyPersistsMode(compiledPerms.agentMode)) {
+      results.push({ status: "warn", message: AGY_AUTO_MODE_HINT });
+    } else if (settings.agentMode === compiledPerms.agentMode) {
       results.push({ status: "pass", message: `agy mode is ${settings.agentMode}` });
     } else {
       results.push({

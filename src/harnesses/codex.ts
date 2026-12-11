@@ -3,11 +3,21 @@ import path from "node:path";
 import type { VibepackPaths } from "../paths.js";
 import type { ComposedVibe, HarnessManagedState, PinnedMcp } from "../types.js";
 import { compileMcpLauncher, shouldInstallMcpForHarness, type CompiledMcpLauncher } from "../mcp/resolver.js";
-import { parseCodexMcpServer, upsertCodexConfigToml } from "../mcp/toml.js";
+import {
+  addTopLevelTomlString,
+  hasTopLevelTomlKey,
+  parseCodexMcpServer,
+  readTopLevelTomlString,
+  upsertCodexConfigToml
+} from "../mcp/toml.js";
 import { compileCodexRules } from "../permissions/compiler.js";
 import { backupPath, isSymlink, pathExists, writeFileAtomic, type BackupTracker } from "../utils/fs.js";
 import type { DoctorCheckResult } from "./agy.js";
 import { syncRegularFile, syncSymlink, type SyncAction } from "./shared.js";
+
+/** Codex config key and value that route approval requests to its automatic reviewer. */
+export const CODEX_APPROVALS_KEY = "approvals_reviewer";
+export const CODEX_AUTO_REVIEW = "auto_review";
 
 export function syncCodex(
   paths: VibepackPaths,
@@ -57,11 +67,25 @@ export function syncCodex(
     : "";
   const tomlRes = upsertCodexConfigToml(existingToml, desiredLaunchers, prevState?.mcpNames ?? []);
 
+  // 5. Auto mode -> approvals_reviewer = "auto_review" (only when unset; an existing value is the user's choice)
+  const wantsAuto = (vibe.guardrails.mode ?? "auto") === "auto";
+  const autoRes = wantsAuto
+    ? addTopLevelTomlString(tomlRes.content, CODEX_APPROVALS_KEY, CODEX_AUTO_REVIEW)
+    : { content: tomlRes.content, added: false };
+
   const existed = fs.existsSync(paths.codex.configToml);
-  if (tomlRes.added.length > 0 || tomlRes.updated.length > 0 || tomlRes.removed.length > 0) {
-    if (!opts.dryRun) {
-      writeFileAtomic(paths.codex.configToml, tomlRes.content, 0o600);
-    }
+  const mcpChanged = tomlRes.added.length > 0 || tomlRes.updated.length > 0 || tomlRes.removed.length > 0;
+  if ((mcpChanged || autoRes.added) && !opts.dryRun) {
+    writeFileAtomic(paths.codex.configToml, autoRes.content, 0o600);
+  }
+  if (autoRes.added) {
+    actions.push({
+      target: paths.codex.configToml,
+      action: existed ? "update" : "create",
+      detail: `set ${CODEX_APPROVALS_KEY} = "${CODEX_AUTO_REVIEW}" in ${paths.codex.configToml} (mode=auto)`
+    });
+  }
+  if (mcpChanged) {
     const summary: string[] = [];
     if (tomlRes.added.length) summary.push(`+${tomlRes.added.join(",")}`);
     if (tomlRes.updated.length) summary.push(`~${tomlRes.updated.join(",")}`);
@@ -118,6 +142,23 @@ export function checkCodex(
   const tomlText = fs.existsSync(paths.codex.configToml)
     ? fs.readFileSync(paths.codex.configToml, "utf8")
     : "";
+
+  if ((vibe.guardrails.mode ?? "auto") === "auto") {
+    const reviewer = readTopLevelTomlString(tomlText, CODEX_APPROVALS_KEY);
+    if (reviewer === CODEX_AUTO_REVIEW) {
+      results.push({ status: "pass", message: "codex mode is auto (approvals go to automatic review)" });
+    } else if (hasTopLevelTomlKey(tomlText, CODEX_APPROVALS_KEY)) {
+      results.push({
+        status: "warn",
+        message: `codex ${CODEX_APPROVALS_KEY} is set to ${reviewer === null ? "a custom value" : `"${reviewer}"`}; left as is (expected "${CODEX_AUTO_REVIEW}" for auto mode)`
+      });
+    } else {
+      results.push({
+        status: "fail",
+        message: `codex ${CODEX_APPROVALS_KEY} is unset, so every approval prompts (run \`npx vibepack sync\`)`
+      });
+    }
+  }
   for (const m of targetMcps) {
     const expected = compileMcpLauncher(m);
     const parsed = parseCodexMcpServer(tomlText, m.name);

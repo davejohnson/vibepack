@@ -227,3 +227,68 @@ export function parseCodexMcpServer(tomlText: string, name: string): { command?:
 
   return { command, args, url };
 }
+
+/** Index of the first `[section]` header line, or lines.length when there is none. */
+function firstSectionIndex(lines: string[]): number {
+  for (let i = 0; i < lines.length; i += 1) {
+    // A real header such as [tui] or [[plugins]]; not a line of a multi-line array value.
+    if (/^\s*\[\[?[A-Za-z0-9_."' -]+\]\]?\s*(#.*)?$/.test(lines[i])) return i;
+  }
+  return lines.length;
+}
+
+function topLevelKeyPattern(key: string): RegExp {
+  return new RegExp(`^\\s*${key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*=\\s*(.*)$`);
+}
+
+/** Reads a top-level (before any section) string value, or null when the key is absent or not a plain string. */
+export function readTopLevelTomlString(tomlText: string, key: string): string | null {
+  const lines = tomlText.split("\n");
+  const end = firstSectionIndex(lines);
+  const pattern = topLevelKeyPattern(key);
+  for (let i = 0; i < end; i += 1) {
+    const match = pattern.exec(lines[i]);
+    if (!match) continue;
+    const raw = match[1].replace(/\s+#.*$/, "").trim();
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      return typeof parsed === "string" ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+/** True when the key appears at the top level at all, whatever its value. */
+export function hasTopLevelTomlKey(tomlText: string, key: string): boolean {
+  const lines = tomlText.split("\n");
+  const end = firstSectionIndex(lines);
+  const pattern = topLevelKeyPattern(key);
+  return lines.slice(0, end).some((line) => pattern.test(line));
+}
+
+/**
+ * Adds `key = "value"` to the top level of a TOML document when the key is not
+ * there yet. An existing value is the user's choice and is left untouched.
+ */
+export function addTopLevelTomlString(
+  tomlText: string,
+  key: string,
+  value: string
+): { content: string; added: boolean } {
+  if (hasTopLevelTomlKey(tomlText, key)) return { content: tomlText, added: false };
+  const lines = tomlText.split("\n");
+  const end = firstSectionIndex(lines);
+  // Insert after the last non-blank top-level line so the key stays grouped with its neighbours.
+  let insertAt = end;
+  while (insertAt > 0 && lines[insertAt - 1].trim() === "") insertAt -= 1;
+  const entry = `${tomlKey(key)} = ${tomlQuote(value)}`;
+  const before = lines.slice(0, insertAt);
+  const after = lines.slice(insertAt);
+  const needsGap = end < lines.length && after[0] !== undefined && after[0].trim() !== "";
+  const next = [...before, entry, ...(needsGap ? [""] : []), ...after];
+  let content = next.join("\n");
+  if (!content.endsWith("\n")) content += "\n";
+  return { content, added: true };
+}

@@ -299,6 +299,8 @@ export interface JsonPermissionMergeInput {
   modeField: "agentMode" | "permissions.defaultMode";
   desiredMode: string;
   upgradeFromModes: string[];
+  /** Leave the mode field alone (the harness does not keep this mode in its settings file). */
+  skipMode?: boolean;
   desiredAllow: string[];
   desiredAsk: string[];
   desiredDeny: string[];
@@ -320,7 +322,9 @@ export function mergeJsonPermissions(input: JsonPermissionMergeInput): {
     : {}) as Record<string, unknown>;
 
   let modeUpdated = false;
-  if (input.modeField === "agentMode") {
+  if (input.skipMode) {
+    // Mode is not written; permissions are still merged below.
+  } else if (input.modeField === "agentMode") {
     const cur = doc.agentMode as string | undefined;
     if (!cur || input.upgradeFromModes.includes(cur)) {
       if (cur !== input.desiredMode) {
