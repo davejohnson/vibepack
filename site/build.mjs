@@ -34,7 +34,7 @@ const packs = listBuiltinPacks().map((m) => {
   };
 });
 
-// Packs listed after review. Each entry is { "ref": "gh:owner/repo" }.
+// Packs listed after review. Each entry is { "ref": "gh:owner/repo" } or { "ref": "gh:owner/repo/folder" }.
 const listedRefs = JSON.parse(fs.readFileSync(path.join(here, "directory.json"), "utf8"));
 const cacheDir = path.join(here, ".cache");
 const listed = listedRefs.map(({ ref }) => {
@@ -158,7 +158,7 @@ const html = `<!doctype html>
   <section class="follow" id="follow">
     <div class="follow-intro">
       <h2>Follow someone else's pack</h2>
-      <p>A pack is a GitHub repository. Following one means adding it once, then choosing when to take its changes.</p>
+      <p>A pack is a GitHub repository, or a folder in one. Following a pack means adding it once, then choosing when to take its changes.</p>
       <p class="caution">Read a pack before you add it. It can give your agents new instructions, new MCP servers and new command permissions.</p>
     </div>
     <ol>
@@ -166,6 +166,7 @@ const html = `<!doctype html>
         <h3>Add it</h3>
         ${command("npx vibepack add gh:owner/repo")}
         <p>End with <code>@v1.2.0</code> or a commit to hold the pack at that point.</p>
+        <p>When a repository holds several packs, name the folder too: <code>gh:owner/repo/folder</code>. A pack can bring others from its own repository with it, and the output names each one.</p>
       </li>
       <li>
         <h3>See what moved</h3>
@@ -204,6 +205,20 @@ ${listedSheet}
         </dl>
         <p>Or start from a pack you already like. This makes an editable copy of it under your own name:</p>
         ${command("npx vibepack new my-pack --from gh:owner/repo")}
+      </li>
+      <li>
+        <h3>Or keep a set</h3>
+        <p class="first">One repository can hold several packs, each in its own folder, so people follow only the ones they want. A pack can include its neighbours and any built-in pack, which lets you offer one pack that brings the rest:</p>
+        <pre class="snippet"><code>${esc(`{
+  "name": "everything",
+  "version": "1.0.0",
+  "includes": [
+    "../core",
+    "../security",
+    "builtin:product-design"
+  ]
+}`)}</code></pre>
+        <p>That goes in the including pack's <code>vibepack.json</code>. A pack cannot include one from a different repository, so following yours never installs a second source.</p>
       </li>
       <li>
         <h3>Check it</h3>
