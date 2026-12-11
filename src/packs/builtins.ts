@@ -138,7 +138,10 @@ verify every task worktree is clean, including untracked files. Preserve unrelat
 work. Report blockers and who acts next. Immediately after a merge (whether you
 merged it or the user reported it) or when abandoning a task, remove the task's
 worktrees and local and remote branches, and leave the main checkout on the
-default branch fast-forward pulled from origin when clean. Protect dirty or active
+default branch fast-forward pulled from origin when clean. Never remove the
+folder this chat is running in: if the merged work lived there, keep the
+folder, fetch, and start its next branch from the latest default branch so the
+chat can carry on. Protect dirty or active
 worktrees and other sessions' branches and stashes. Ask before deleting unmerged
 work outside an open PR. Explain what would be lost and list anything left behind.
 
