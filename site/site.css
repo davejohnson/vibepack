@@ -263,6 +263,16 @@ dd { margin: 0; overflow-wrap: anywhere; }
 
 .publish { padding-bottom: clamp(3rem, 6vw, 5rem); }
 .follow li p.first { margin-top: 0; }
+.snippet {
+  margin: 0.9rem 0;
+  padding: 0.8rem 1rem;
+  overflow-x: auto;
+  border: 1px solid var(--label-rule);
+  font-family: "Plex Mono", ui-monospace, monospace;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: var(--ink);
+}
 .parts {
   margin-top: 1.1rem;
   padding: 0.4rem 1.25rem;

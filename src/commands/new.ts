@@ -118,6 +118,21 @@ Add any of these when you need them:
 Followers see all of this listed before they add your pack, so keep
 permissions to what the pack really needs.
 
+## More than one pack
+
+One repository can hold several packs, each in its own folder with its own
+files. Followers name the folder: \`npx vibepack add gh:owner/repo/folder\`.
+
+A pack can bring others with it. List them under \`includes\`:
+
+\`\`\`json
+{ "includes": ["../core", "builtin:product-design"] }
+\`\`\`
+
+An entry is a built-in pack or a path starting \`./\` or \`../\` to another
+pack in the same repository. A pack cannot include one from a different
+repository.
+
 ## Try it, then share it
 
 \`\`\`bash
