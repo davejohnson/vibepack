@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { parseCodexMcpServer, upsertCodexConfigToml } from "../src/mcp/toml.js";
+import {
+  addTopLevelTomlString,
+  hasTopLevelTomlKey,
+  parseCodexMcpServer,
+  readTopLevelTomlString,
+  upsertCodexConfigToml
+} from "../src/mcp/toml.js";
 
 const SAMPLE_CODEX_TOML = `model = "gpt-5.4"
 
@@ -62,5 +68,43 @@ describe("Codex config.toml surgical MCP upserter", () => {
     expect(parseCodexMcpServer(res.content, "fetch")).toBeNull();
     expect(res.content).toContain("[mcp_servers.hypervibe-local]");
     expect(res.content).toContain("[mcp_servers.openaiDeveloperDocs]");
+  });
+});
+
+describe("top-level TOML string keys", () => {
+  it("adds a missing key after the existing top-level keys, before the first section", () => {
+    const res = addTopLevelTomlString(SAMPLE_CODEX_TOML, "approvals_reviewer", "auto_review");
+    expect(res.added).toBe(true);
+    expect(res.content.startsWith(`model = "gpt-5.4"\napprovals_reviewer = "auto_review"\n\n[mcp_servers.hypervibe-local]`)).toBe(true);
+    expect(readTopLevelTomlString(res.content, "approvals_reviewer")).toBe("auto_review");
+    // Everything after the insertion is untouched
+    expect(res.content.endsWith(SAMPLE_CODEX_TOML.slice(SAMPLE_CODEX_TOML.indexOf("[mcp_servers.hypervibe-local]")))).toBe(true);
+  });
+
+  it("leaves an existing value alone, whatever it is", () => {
+    const custom = `approvals_reviewer = "user" # my choice\nmodel = "gpt-5.4"\n`;
+    const res = addTopLevelTomlString(custom, "approvals_reviewer", "auto_review");
+    expect(res).toEqual({ content: custom, added: false });
+    expect(readTopLevelTomlString(custom, "approvals_reviewer")).toBe("user");
+  });
+
+  it("handles an empty file and a file that starts with a section", () => {
+    expect(addTopLevelTomlString("", "approvals_reviewer", "auto_review").content).toBe(
+      `approvals_reviewer = "auto_review"\n`
+    );
+    const sectionFirst = `[tui]\ntheme = "dark"\n`;
+    expect(addTopLevelTomlString(sectionFirst, "approvals_reviewer", "auto_review").content).toBe(
+      `approvals_reviewer = "auto_review"\n\n[tui]\ntheme = "dark"\n`
+    );
+  });
+
+  it("does not mistake a key inside a section, or a multi-line array, for the top level", () => {
+    const inSection = `model = "x"\n\n[profiles.work]\napprovals_reviewer = "user"\n`;
+    expect(hasTopLevelTomlKey(inSection, "approvals_reviewer")).toBe(false);
+    expect(readTopLevelTomlString(inSection, "approvals_reviewer")).toBeNull();
+
+    const multiLine = `notify = [\n  "a",\n  ["nested"],\n]\nmodel = "x"\n\n[tui]\n`;
+    const res = addTopLevelTomlString(multiLine, "approvals_reviewer", "auto_review");
+    expect(res.content).toBe(`notify = [\n  "a",\n  ["nested"],\n]\nmodel = "x"\napprovals_reviewer = "auto_review"\n\n[tui]\n`);
   });
 });

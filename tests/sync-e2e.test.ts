@@ -6,7 +6,7 @@ import { resolvePaths } from "../src/paths.js";
 import { createDefaultConfig, saveUserConfig } from "../src/config.js";
 import { runSync } from "../src/commands/sync.js";
 import { runDoctor } from "../src/commands/doctor.js";
-import { parseCodexMcpServer } from "../src/mcp/toml.js";
+import { parseCodexMcpServer, readTopLevelTomlString } from "../src/mcp/toml.js";
 import type { FetchLike } from "../src/mcp/resolver.js";
 
 const tmpDirs: string[] = [];
@@ -100,9 +100,10 @@ describe("end-to-end sync, lockstep MCP updates, pruning, and agent-setup compat
     const syncReport = await runSync(paths, { fetcher: fetcherV1, which: fakeWhich });
     expect(syncReport.mcpChanges).toHaveLength(2);
 
-    // Verify all 3 harnesses upgraded to auto mode while preserving local settings & unmanaged MCPs
+    // Claude and Codex are set to auto mode; local settings & unmanaged MCPs are preserved.
+    // agy drops "auto" from settings.json on its next start, so its existing mode is left alone.
     const agySettings = JSON.parse(fs.readFileSync(paths.agy.cliSettings, "utf8"));
-    expect(agySettings.agentMode).toBe("auto");
+    expect(agySettings.agentMode).toBe("accept-edits");
     expect(agySettings.theme).toBe("dark");
     expect(agySettings.permissions.allow).toContain("command(custom-local)");
 
@@ -124,6 +125,9 @@ describe("end-to-end sync, lockstep MCP updates, pruning, and agent-setup compat
 
     const codexToml = fs.readFileSync(paths.codex.configToml, "utf8");
     expect(codexToml).toContain("[mcp_servers.hypervibe-local]");
+    // Auto mode for Codex: approvals go to its automatic reviewer, set at the top level
+    expect(readTopLevelTomlString(codexToml, "approvals_reviewer")).toBe("auto_review");
+    expect(codexToml.indexOf("approvals_reviewer")).toBeLessThan(codexToml.indexOf("[mcp_servers"));
     expect(parseCodexMcpServer(codexToml, "fetch")?.args).toEqual(["mcp-server-fetch==0.6.2"]);
     expect(parseCodexMcpServer(codexToml, "context7")?.args).toEqual(["-y", "@upstash/context7-mcp@1.4.0"]);
 
@@ -138,6 +142,14 @@ describe("end-to-end sync, lockstep MCP updates, pruning, and agent-setup compat
     // Doctor passes with 0 failures
     const docReport = await runDoctor(paths, { which: fakeWhich, skipCrossReviewModelCheck: true });
     expect(docReport.failed).toBe(0);
+    const docMessages = docReport.sections.flatMap((s) => s.checks.map((c) => `${c.status}: ${c.message}`));
+    expect(docMessages).toContain("pass: codex mode is auto (approvals go to automatic review)");
+    expect(docMessages.some((m) => m.startsWith("warn: agy does not keep auto mode"))).toBe(true);
+
+    // A second sync has nothing left to change: no mode write that agy would undo
+    const resync = await runSync(paths, { offline: true, which: fakeWhich });
+    expect(resync.actions.filter((a) => a.target === paths.agy.cliSettings)).toEqual([]);
+    expect(resync.actions.filter((a) => a.target === paths.codex.configToml)).toEqual([]);
 
     // Lockstep update bumps context7 to 1.5.0 across all 3 harnesses at once
     const fetcherV2 = mockRegistry({ "mcp-server-fetch": "0.6.2", "context7-mcp": "1.5.0" });
