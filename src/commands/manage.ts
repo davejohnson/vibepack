@@ -11,7 +11,7 @@ import {
   saveUserConfig
 } from "../config.js";
 import { listBuiltinPacks } from "../packs/builtins.js";
-import { loadPacks } from "../packs/loader.js";
+import { loadPack, loadPacks } from "../packs/loader.js";
 import { composeVibe } from "../packs/composer.js";
 import {
   assertValidProfileName,
@@ -74,12 +74,15 @@ export async function runAddPack(
   const targetProfile = options?.profile ? assertValidProfileName(options.profile) : undefined;
 
   // Validate pack loads cleanly before saving
-  const loaded = loadPacks([ref], {
-    homeDir: paths.homeDir,
-    packsCacheDir: paths.packsCacheDir,
-    lockfile: lock,
-    exclude: targetProfile ? config.profiles?.[targetProfile]?.excludePacks : undefined
-  }).at(-1)!;
+  // Check it alongside what is already followed, the way sync will load it: a pack
+  // followed directly takes the place of the copy a bundle would bring.
+  const targetEntry = targetProfile ? config.profiles?.[targetProfile] : undefined;
+  const excluded = new Set(targetEntry?.excludePacks ?? []);
+  excluded.delete(ref);
+  const alreadyFollowed = [...config.packs.filter((p) => !excluded.has(p)), ...(targetEntry?.packs ?? [])];
+  const loadOptions = { homeDir: paths.homeDir, packsCacheDir: paths.packsCacheDir, lockfile: lock };
+  const loaded = loadPack(ref, loadOptions);
+  loadPacks([...alreadyFollowed.filter((p) => p !== loaded.id), loaded.id], { ...loadOptions, exclude: excluded });
 
   if (targetProfile) {
     const profile = ensureProfileEntry(config, targetProfile);

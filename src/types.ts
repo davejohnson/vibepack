@@ -148,9 +148,10 @@ export interface PackManifest {
   guardrails?: GuardrailPolicy;
   prerequisites?: PrerequisiteSpec[];
   /**
-   * Other packs this one brings with it. Each entry is `builtin:<name>`,
-   * `gh:owner/repo[/path][@ref]`, or a path starting `./` or `../` to a pack
-   * in the same repository.
+   * Other packs this one brings with it. Each entry is `builtin:<name>` or a
+   * path starting `./` or `../` to a pack in the same repository. A pack
+   * cannot include a pack from another repository: followers add that
+   * themselves, so following one pack never installs a second source.
    */
   includes?: string[];
 }
@@ -165,8 +166,6 @@ export interface LoadedPack {
   commit?: string;
   /** The pack whose `includes` brought this one in, when it was not asked for directly. */
   includedBy?: string;
-  /** True for an included neighbour read from the including pack's own checkout: that pack's pin covers it. */
-  pinnedWithParent?: boolean;
   rules: RuleFragment[];
   skills: SkillEntry[];
   guidance: GuidanceEntry[];
@@ -225,8 +224,6 @@ export interface LockedPack {
   source: string;
   version: string;
   commit?: string;
-  /** Set when the pack is installed only because this other pack includes it. */
-  includedBy?: string;
   updatedAt: string;
 }
 

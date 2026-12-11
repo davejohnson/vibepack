@@ -43,6 +43,20 @@ function collectGuidance(guidanceRoot: string, sourcePack: string, baseRel = "")
   return out.sort((a, b) => a.relativePath.localeCompare(b.relativePath));
 }
 
+/** A guidance file is written under the guidance folder, so its name must not climb out of it. */
+function safeGuidancePath(relativePath: unknown, packName: string): string {
+  const parts = typeof relativePath === "string" ? relativePath.split("/") : [];
+  const ok =
+    parts.length > 0 &&
+    parts.every((part) => part !== "" && part !== "." && part !== ".." && !/[\\:\0]/.test(part));
+  if (!ok) {
+    throw new Error(
+      `Pack "${packName}" has guidance named ${JSON.stringify(relativePath)}. A guidance name is a plain path inside the guidance folder, such as topic/file.md.`
+    );
+  }
+  return parts.join("/");
+}
+
 function getGitHeadCommit(repoDir: string): string | undefined {
   if (!fs.existsSync(path.join(repoDir, ".git"))) return undefined;
   const res = runCommand("git", ["-C", repoDir, "rev-parse", "HEAD"]);
@@ -113,7 +127,7 @@ export function loadPackFromDir(
         ? collectGuidance(path.join(absDir, manifest.guidanceDir), sourceRef)
         : collectGuidance(path.join(absDir, "guidance"), sourceRef)),
       ...(manifest.guidance ?? []).map((g) => ({
-        relativePath: g.relativePath,
+        relativePath: safeGuidancePath(g.relativePath, manifest.name),
         content: g.content,
         sourcePack: sourceRef
       }))
@@ -209,7 +223,7 @@ export function parseGithubRef(ref: string): GithubPackRef {
   const repoPart = at === -1 ? stripped : stripped.slice(0, at);
   const gitRef = at === -1 ? undefined : stripped.slice(at + 1) || undefined;
   const [owner, repo, ...rest] = repoPart.split("/");
-  if (!owner || !repo) {
+  if (!owner || !repo || !/^[A-Za-z0-9-]+$/.test(owner) || !isSafeFolderName(repo)) {
     throw new Error(`Invalid GitHub pack reference "${ref}". Expected format: ${GITHUB_REF_FORMAT}`);
   }
   if (rest.some((segment) => segment === "" || segment === "." || segment === "..")) {
@@ -231,13 +245,15 @@ export function formatGithubRef(parts: GithubPackRef): string {
 
 /**
  * Name of the folder that holds the checkout for one GitHub pack reference.
- * Every repository, pack folder and pinned ref gets its own checkout, so two
- * references can never share (and switch) one working tree. `%` cannot occur
- * in an owner, repository or folder name, which keeps the parts apart.
+ * A pack at the top of its repository keeps the name it always had. A pack
+ * in a folder gets a checkout per folder and pinned ref, so two references
+ * never share (and switch) one working tree. `%` cannot occur in an owner,
+ * repository or folder name, which keeps the parts apart.
  */
 export function githubCacheName(sourceRef: string): string {
   const { owner, repo, subpath, gitRef } = parseGithubRef(sourceRef);
-  const folder = subpath ? subpath.split("/").map((part) => `%2F${part}`).join("") : "";
+  if (!subpath) return `${owner}__${repo}`;
+  const folder = subpath.split("/").map((part) => `%2F${part}`).join("");
   const pinned = gitRef ? `%40${encodeURIComponent(gitRef).replace(/\./g, "%2E")}` : "";
   return `${owner}__${repo}${folder}${pinned}`;
 }
@@ -336,6 +352,10 @@ function assertInsideRepository(dir: string, repoDir: string, what: string): voi
 /** Checks a folder and everything under it, following links to folders that stay inside the repository. */
 function assertTreeInsideRepository(dir: string, repoDir: string, what: string, seen = new Set<string>()): void {
   if (!fs.existsSync(dir)) {
+    // existsSync follows links: a link whose target is missing could start pointing anywhere later.
+    if (fs.lstatSync(dir, { throwIfNoEntry: false })?.isSymbolicLink()) {
+      throw new Error(`${what} contains a broken link (${path.basename(dir)}).`);
+    }
     assertPathInsideRepository(dir, repoDir, what);
     return;
   }
@@ -402,7 +422,14 @@ function realPathOrSelf(dir: string): string {
 
 /** Two spellings of one local folder (`~/packs/core`, an absolute path, a link) are the same pack. */
 function packKey(pack: LoadedPack): string {
-  return pack.source.startsWith("local:") && pack.rootDir ? `local:${realPathOrSelf(pack.rootDir)}` : pack.id;
+  if (pack.source.startsWith("local:") && pack.rootDir) return `local:${realPathOrSelf(pack.rootDir)}`;
+  if (pack.source.startsWith("gh:")) return githubKey(pack.source);
+  return pack.id;
+}
+
+/** One folder of one repository is one pack, whichever ref it was asked for at. */
+function githubKey(ref: string): string {
+  return formatGithubRef({ ...parseGithubRef(ref), gitRef: undefined }).toLowerCase();
 }
 
 /**
@@ -415,10 +442,6 @@ export function resolveInclude(parent: LoadedPack, entry: string, options: LoadP
   if (entry.startsWith("builtin:")) {
     return { id: entry, key: entry, load: () => loadPack(entry, options) };
   }
-  if (entry.startsWith("gh:")) {
-    const id = formatGithubRef(parseGithubRef(entry));
-    return { id, key: id, load: () => loadPack(id, options) };
-  }
   if (entry.startsWith("local:") && parent.source.startsWith("local:")) {
     // Your own pack on your own disk may point at another folder; publish tells you followers cannot get it.
     const dir = expandTilde(entry.slice("local:".length), options.homeDir);
@@ -426,7 +449,7 @@ export function resolveInclude(parent: LoadedPack, entry: string, options: LoadP
   }
   if (!isRelativeInclude(entry)) {
     throw new Error(
-      `${where}, which is not allowed. Use builtin:<name>, ${GITHUB_REF_FORMAT}, or a path starting ./ or ../ to a pack in the same repository.`
+      `${where}, which is not allowed. A pack can include built-in packs (builtin:<name>) and packs in its own repository (a path starting ./ or ../). Anything else is added separately by the person following it.`
     );
   }
   if (parent.source.startsWith("gh:") && parent.rootDir && parent.repoDir) {
@@ -443,13 +466,11 @@ export function resolveInclude(parent: LoadedPack, entry: string, options: LoadP
     const dir = subpath === "." ? repoDir : path.join(repoDir, ...subpath.split("/"));
     return {
       id,
-      key: id,
+      key: githubKey(id),
       load: () => {
         if (!fs.existsSync(dir)) throw new Error(`${where}, but that folder is not in the repository.`);
         assertInsideRepository(dir, repoDir, where);
-        const pack = loadPackFromDir(dir, id, { repoDir, commit: parent.commit });
-        pack.pinnedWithParent = true;
-        return pack;
+        return loadPackFromDir(dir, id, { repoDir, commit: parent.commit });
       }
     };
   }
@@ -460,9 +481,7 @@ export function resolveInclude(parent: LoadedPack, entry: string, options: LoadP
       key: `local:${realPathOrSelf(dir)}`,
       load: () => {
         if (!fs.existsSync(dir)) throw new Error(`${where}, but ${dir} does not exist.`);
-        const pack = loadPackFromDir(dir, `local:${dir}`);
-        pack.pinnedWithParent = true;
-        return pack;
+        return loadPackFromDir(dir, `local:${dir}`);
       }
     };
   }
@@ -475,8 +494,10 @@ export function resolveInclude(parent: LoadedPack, entry: string, options: LoadP
  * including pack's rules and settings are applied last.
  *
  * A pack that is asked for directly always wins over a copy reached through
- * an include, whatever the order, so its own pin decides what is installed.
- * Packs named in `exclude` are never brought in by an include.
+ * an include, whatever the order or pinned ref, so its own pin decides what
+ * is installed. Packs named in `exclude` are never brought in by an include.
+ * Included packs are never pinned on their own: a neighbour shares the
+ * including pack's commit and a built-in ships with vibepack.
  */
 export function loadPacks(
   sourceRefs: string[],
@@ -485,6 +506,13 @@ export function loadPacks(
   const exclude = new Set<string>();
   for (const ref of options.exclude ?? []) {
     exclude.add(ref);
+    if (ref.startsWith("gh:")) {
+      try {
+        exclude.add(githubKey(ref));
+      } catch {
+        // An unusable reference excludes nothing.
+      }
+    }
     if (ref.startsWith("local:")) {
       exclude.add(`local:${realPathOrSelf(expandTilde(ref.slice("local:".length), options.homeDir))}`);
     }

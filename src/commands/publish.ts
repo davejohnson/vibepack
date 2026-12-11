@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { isSafeFolderName, loadPackFromDir, parseGithubRef, SAFE_FOLDER_NAME_RULE } from "../packs/loader.js";
+import { isSafeFolderName, loadPackFromDir, SAFE_FOLDER_NAME_RULE } from "../packs/loader.js";
 import { listBuiltinPacks } from "../packs/builtins.js";
 import { describePackContents, type PackContentLine } from "../packs/describe.js";
 import { runCommand, type ExecResult } from "../utils/exec.js";
@@ -36,16 +36,8 @@ function includeProblem(entry: string, packDir: string, repoTop: string): string
   if (entry.startsWith("builtin:")) {
     return listBuiltinPacks().some((b) => `builtin:${b.name}` === entry) ? undefined : "but there is no built-in pack of that name.";
   }
-  if (entry.startsWith("gh:")) {
-    try {
-      parseGithubRef(entry);
-      return undefined;
-    } catch (error) {
-      return `which is not a usable reference. ${error instanceof Error ? error.message : String(error)}`;
-    }
-  }
   if (!(entry.startsWith("./") || entry.startsWith("../"))) {
-    return "which followers cannot get. Include a built-in pack, a GitHub pack, or a pack in this repository by a path starting ./ or ../.";
+    return "which is not allowed. A pack can include built-in packs and packs in this repository by a path starting ./ or ../. Tell followers to add anything else themselves.";
   }
   const target = path.resolve(packDir, entry);
   if (!fs.existsSync(target)) return "but that folder does not exist.";
@@ -65,24 +57,34 @@ function includeProblem(entry: string, packDir: string, repoTop: string): string
   return undefined;
 }
 
-/** Follows includes between packs in this repository and reports the first loop, if any. Reads only local files. */
-function findIncludeLoop(packDir: string, repoTop: string, chain: string[] = []): string | undefined {
-  const label = (dir: string): string => path.relative(repoTop, dir).split(path.sep).join("/") || "(top of the repository)";
-  if (chain.includes(packDir)) return [...chain, packDir].map(label).join(" -> ");
-  let includes: string[] = [];
+/**
+ * Checks a pack's includes and, through them, its neighbours' includes, the way a
+ * follower's machine will load them. Reads only local files.
+ */
+function includeProblems(packDir: string, repoTop: string, chain: string[] = [], checked = new Set<string>()): string[] {
+  const label = (dir: string): string => path.relative(repoTop, dir).split(path.sep).join("/") || "the pack at the top of the repository";
+  if (chain.includes(packDir)) {
+    return [`Its includes go round in a loop: ${[...chain, packDir].map(label).join(" -> ")}. Followers could not add it.`];
+  }
+  if (checked.has(packDir)) return [];
+  checked.add(packDir);
+  let includes: string[];
   try {
     includes = loadPackFromDir(packDir, "local:.").manifest.includes ?? [];
   } catch {
-    return undefined;
+    return [];
   }
+  const who = chain.length === 0 ? "It" : `Its included pack ${label(packDir)}`;
+  const problems: string[] = [];
   for (const entry of includes) {
-    if (!(entry.startsWith("./") || entry.startsWith("../"))) continue;
-    const target = path.resolve(packDir, entry);
-    if (!fs.existsSync(target)) continue;
-    const found = findIncludeLoop(fs.realpathSync(target), repoTop, [...chain, packDir]);
-    if (found) return found;
+    const problem = includeProblem(entry, packDir, repoTop);
+    if (problem) {
+      problems.push(`${who} includes "${entry}", ${problem}`);
+    } else if (!entry.startsWith("builtin:")) {
+      problems.push(...includeProblems(fs.realpathSync(path.resolve(packDir, entry)), repoTop, [...chain, packDir], checked));
+    }
   }
-  return undefined;
+  return problems;
 }
 
 /**
@@ -132,16 +134,7 @@ export function runPublish(dir: string, options?: { run?: Run }): PublishReport 
   if (subpath && !subpath.split("/").every(isSafeFolderName)) {
     report.problems.push(`The pack's folder is "${subpath}". ${SAFE_FOLDER_NAME_RULE} Rename the folder.`);
   }
-  let includesUsable = true;
-  for (const entry of pack.manifest.includes ?? []) {
-    const problem = includeProblem(entry, absDir, repoTop);
-    if (problem) {
-      includesUsable = false;
-      report.problems.push(`It includes "${entry}", ${problem}`);
-    }
-  }
-  const loop = includesUsable ? findIncludeLoop(absDir, repoTop) : undefined;
-  if (loop) report.problems.push(`Its includes go round in a loop: ${loop}. Followers could not add it.`);
+  report.problems.push(...includeProblems(absDir, repoTop));
 
   const remote = run("git", ["-C", absDir, "remote", "get-url", "origin"]);
   const repo = remote.ok ? parseGithubRemote(remote.stdout) : undefined;

@@ -67,16 +67,6 @@ export async function runSync(paths: VibepackPaths, options?: SyncOptions): Prom
       nextPackLocks[id] = locked;
     }
   }
-  // Keep the pins of packs that other profiles reach only through an include.
-  for (let added = true; added; ) {
-    added = false;
-    for (const [id, locked] of Object.entries(prevLock.packs)) {
-      if (!nextPackLocks[id] && locked.includedBy && nextPackLocks[locked.includedBy]) {
-        nextPackLocks[id] = locked;
-        added = true;
-      }
-    }
-  }
   const packChanges: Array<{ id: string; from?: string; to: string }> = [];
 
   const loadedPacks = loadPacks(config.packs, {
@@ -88,9 +78,9 @@ export async function runSync(paths: VibepackPaths, options?: SyncOptions): Prom
   });
   for (const loaded of loadedPacks) {
     packs.push(loaded);
-    // A neighbour read from the including pack's checkout has no pin of its own:
-    // the including pack's pin covers it, and it must not touch a pin another profile holds.
-    if (loaded.includedBy && loaded.pinnedWithParent) continue;
+    // Only packs followed directly are pinned. An included neighbour shares the including
+    // pack's commit and a built-in ships with vibepack, so neither can disturb another profile's pin.
+    if (loaded.includedBy) continue;
 
     const prev = prevLock.packs[loaded.id];
     const nextVersion = loaded.commit ? loaded.commit.slice(0, 7) : loaded.manifest.version;
@@ -102,7 +92,6 @@ export async function runSync(paths: VibepackPaths, options?: SyncOptions): Prom
       source: loaded.source,
       version: loaded.manifest.version,
       commit: loaded.commit,
-      ...(loaded.includedBy ? { includedBy: loaded.includedBy } : {}),
       updatedAt: new Date().toISOString()
     };
   }
