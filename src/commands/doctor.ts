@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import type { VibepackPaths } from "../paths.js";
 import { loadLockfile, loadState, loadUserConfig } from "../config.js";
-import { loadPack } from "../packs/loader.js";
+import { loadPacks } from "../packs/loader.js";
 import { composeVibe } from "../packs/composer.js";
 import { resolveActiveProfile, resolveEffectiveConfig } from "../profiles.js";
 import { resolveMcps } from "../mcp/resolver.js";
@@ -89,9 +89,11 @@ export async function runDoctor(
   }
 
   const lock = loadLockfile(paths);
-  const packs = config.packs.map((ref) =>
-    loadPack(ref, { homeDir: paths.homeDir, packsCacheDir: paths.packsCacheDir, lockfile: lock })
-  );
+  const packs = loadPacks(config.packs, {
+    homeDir: paths.homeDir,
+    packsCacheDir: paths.packsCacheDir,
+    lockfile: lock
+  });
   const vibe = composeVibe(config, packs, { excludeMcps });
   const mcpResolution = await resolveMcps(vibe.mcps, lock, { offline: true });
 

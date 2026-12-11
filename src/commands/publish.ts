@@ -72,10 +72,19 @@ export function runPublish(dir: string, options?: { run?: Run }): PublishReport 
     report.problems.push("This folder is not a git repository. A pack is shared as a GitHub repository.");
     return report;
   }
-  if (fs.realpathSync(top.stdout) !== absDir) {
-    report.problems.push(
-      `The pack must sit at the top of its repository, but the repository starts at ${top.stdout}. Move the pack into a repository of its own.`
-    );
+  const repoTop = fs.realpathSync(top.stdout);
+  const subpath = path.relative(repoTop, absDir).split(path.sep).join("/");
+  for (const entry of pack.manifest.includes ?? []) {
+    if (entry.startsWith("builtin:") || entry.startsWith("gh:")) continue;
+    const target = path.resolve(absDir, entry);
+    const inRepo = target === repoTop || target.startsWith(repoTop + path.sep);
+    if (!(entry.startsWith("./") || entry.startsWith("../")) || !inRepo) {
+      report.problems.push(
+        `It includes "${entry}", which followers cannot get. Include a built-in pack, a GitHub pack, or a pack in this repository by a path starting ./ or ../.`
+      );
+    } else if (!fs.existsSync(target)) {
+      report.problems.push(`It includes "${entry}", but that folder does not exist.`);
+    }
   }
 
   const remote = run("git", ["-C", absDir, "remote", "get-url", "origin"]);
@@ -115,7 +124,7 @@ export function runPublish(dir: string, options?: { run?: Run }): PublishReport 
   }
 
   if (report.problems.length === 0) {
-    report.followCommand = `npx vibepack add gh:${repo}`;
+    report.followCommand = `npx vibepack add gh:${repo}${subpath ? `/${subpath}` : ""}`;
     if (isPublic !== false) {
       const body = [
         `Please list this pack on vibepack.dev.`,
@@ -127,7 +136,7 @@ export function runPublish(dir: string, options?: { run?: Run }): PublishReport 
         ...report.contents.map((c) => `- ${c.label}: ${c.detail}`)
       ].join("\n");
       report.listingUrl = `https://github.com/${LISTING_REPO}/issues/new?${new URLSearchParams({
-        title: `List pack: ${repo}`,
+        title: `List pack: ${repo}${subpath ? `/${subpath}` : ""}`,
         body
       }).toString()}`;
     }

@@ -54,14 +54,19 @@ function getGitHeadCommit(repoDir: string): string | undefined {
  * Supports either an explicit `vibepack.json` manifest or auto-detection of an
  * `agent-setup` layout (`shared/AGENTS.md`, `shared/skills/`, `shared/guidance/`).
  */
-export function loadPackFromDir(dirPath: string, sourceRef: string): LoadedPack {
+export function loadPackFromDir(
+  dirPath: string,
+  sourceRef: string,
+  repo?: { repoDir: string; commit?: string }
+): LoadedPack {
   const absDir = path.resolve(dirPath);
   if (!fs.existsSync(absDir)) {
     throw new Error(`Pack directory does not exist: ${absDir}`);
   }
 
   const manifestPath = path.join(absDir, "vibepack.json");
-  const commit = getGitHeadCommit(absDir);
+  const commit = repo ? repo.commit : getGitHeadCommit(absDir);
+  const repoDir = repo?.repoDir;
 
   if (fs.existsSync(manifestPath)) {
     const manifest = readJsonFile<PackManifest>(manifestPath);
@@ -108,6 +113,7 @@ export function loadPackFromDir(dirPath: string, sourceRef: string): LoadedPack 
       source: sourceRef,
       manifest,
       rootDir: absDir,
+      repoDir,
       commit,
       rules,
       skills,
@@ -165,23 +171,53 @@ export function loadPackFromDir(dirPath: string, sourceRef: string): LoadedPack 
   };
 }
 
-function parseGithubRef(ref: string): { owner: string; repo: string; gitRef?: string } {
-  const stripped = ref.slice("gh:".length);
-  const [repoPart, gitRef] = stripped.split("@");
-  const [owner, repo] = repoPart.split("/");
-  if (!owner || !repo) {
-    throw new Error(`Invalid GitHub pack reference "${ref}". Expected format: gh:owner/repo[@ref]`);
-  }
-  return { owner, repo, gitRef };
+export interface GithubPackRef {
+  owner: string;
+  repo: string;
+  /** Folder inside the repository that holds the pack, with forward slashes. */
+  subpath?: string;
+  gitRef?: string;
 }
 
+const GITHUB_REF_FORMAT = "gh:owner/repo[/path][@ref]";
+
+export function parseGithubRef(ref: string): GithubPackRef {
+  const stripped = ref.slice("gh:".length);
+  const at = stripped.indexOf("@");
+  const repoPart = at === -1 ? stripped : stripped.slice(0, at);
+  const gitRef = at === -1 ? undefined : stripped.slice(at + 1) || undefined;
+  const [owner, repo, ...rest] = repoPart.split("/");
+  if (!owner || !repo) {
+    throw new Error(`Invalid GitHub pack reference "${ref}". Expected format: ${GITHUB_REF_FORMAT}`);
+  }
+  if (rest.some((segment) => segment === "" || segment === "." || segment === "..")) {
+    throw new Error(
+      `Invalid GitHub pack reference "${ref}". The path must name a folder inside the repository. Expected format: ${GITHUB_REF_FORMAT}`
+    );
+  }
+  return { owner, repo, subpath: rest.length ? rest.join("/") : undefined, gitRef };
+}
+
+export function formatGithubRef(parts: GithubPackRef): string {
+  const subpath = parts.subpath ? `/${parts.subpath}` : "";
+  const gitRef = parts.gitRef ? `@${parts.gitRef}` : "";
+  return `gh:${parts.owner}/${parts.repo}${subpath}${gitRef}`;
+}
+
+/**
+ * Clones or updates the repository behind a GitHub pack reference and returns
+ * the top of that checkout. The pack itself may sit in a folder inside it.
+ * Each pack folder gets its own checkout so that two packs from one
+ * repository can be pinned to different commits.
+ */
 export function fetchGithubPackDir(
   sourceRef: string,
   packsCacheDir: string,
   options?: { refresh?: boolean; lockedCommit?: string }
 ): string {
-  const { owner, repo, gitRef } = parseGithubRef(sourceRef);
-  const cacheDir = path.join(packsCacheDir, `${owner}__${repo}`);
+  const { owner, repo, subpath, gitRef } = parseGithubRef(sourceRef);
+  const cacheName = [owner, repo, ...(subpath ? subpath.split("/") : [])].join("__");
+  const cacheDir = path.join(packsCacheDir, cacheName);
   ensureDir(packsCacheDir);
 
   if (!fs.existsSync(path.join(cacheDir, ".git"))) {
@@ -219,15 +255,28 @@ export function fetchGithubPackDir(
   return cacheDir;
 }
 
-export function loadPack(
-  sourceRef: string,
-  options: {
-    homeDir: string;
-    packsCacheDir: string;
-    lockfile?: Lockfile;
-    refresh?: boolean;
+export interface LoadPackOptions {
+  homeDir: string;
+  packsCacheDir: string;
+  lockfile?: Lockfile;
+  refresh?: boolean;
+}
+
+function loadGithubPack(ghRef: string, options: LoadPackOptions): LoadedPack {
+  const lockedCommit = options.lockfile?.packs[ghRef]?.commit;
+  const repoDir = fetchGithubPackDir(ghRef, options.packsCacheDir, {
+    refresh: options.refresh,
+    lockedCommit
+  });
+  const { subpath } = parseGithubRef(ghRef);
+  const packDir = subpath ? path.join(repoDir, ...subpath.split("/")) : repoDir;
+  if (!fs.existsSync(packDir)) {
+    throw new Error(`GitHub pack ${ghRef} has no folder "${subpath}" in its repository.`);
   }
-): LoadedPack {
+  return loadPackFromDir(packDir, ghRef, { repoDir, commit: getGitHeadCommit(repoDir) });
+}
+
+export function loadPack(sourceRef: string, options: LoadPackOptions): LoadedPack {
   if (sourceRef.startsWith("builtin:")) {
     return loadBuiltinPack(sourceRef.slice("builtin:".length));
   }
@@ -239,12 +288,7 @@ export function loadPack(
   }
 
   if (sourceRef.startsWith("gh:")) {
-    const lockedCommit = options.lockfile?.packs[sourceRef]?.commit;
-    const dir = fetchGithubPackDir(sourceRef, options.packsCacheDir, {
-      refresh: options.refresh,
-      lockedCommit
-    });
-    return loadPackFromDir(dir, sourceRef);
+    return loadGithubPack(sourceRef, options);
   }
 
   // Treat bare existing filesystem paths as local packs for ergonomics
@@ -255,16 +299,80 @@ export function loadPack(
 
   // Treat bare owner/repo as gh:owner/repo
   if (/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(@.+)?$/.test(sourceRef)) {
-    const ghRef = `gh:${sourceRef}`;
-    const lockedCommit = options.lockfile?.packs[ghRef]?.commit;
-    const dir = fetchGithubPackDir(ghRef, options.packsCacheDir, {
-      refresh: options.refresh,
-      lockedCommit
-    });
-    return loadPackFromDir(dir, ghRef);
+    return loadGithubPack(`gh:${sourceRef}`, options);
   }
 
   throw new Error(
-    `Unrecognized pack source "${sourceRef}". Use builtin:<name>, local:<path>, or gh:<owner/repo>[@ref].`
+    `Unrecognized pack source "${sourceRef}". Use builtin:<name>, local:<path>, or ${GITHUB_REF_FORMAT}.`
   );
+}
+
+function isRelativeInclude(entry: string): boolean {
+  return entry.startsWith("./") || entry.startsWith("../");
+}
+
+/**
+ * Loads one entry of a pack's `includes`. A relative entry names another pack
+ * in the same repository and is read from the parent's own checkout, so the
+ * two always come from the same commit.
+ */
+function loadInclude(parent: LoadedPack, entry: string, options: LoadPackOptions): LoadedPack {
+  const where = `Pack ${parent.id} includes "${entry}"`;
+  if (entry.startsWith("builtin:") || entry.startsWith("gh:")) {
+    return loadPack(entry, options);
+  }
+  if (!isRelativeInclude(entry)) {
+    throw new Error(
+      `${where}, which is not allowed. Use builtin:<name>, ${GITHUB_REF_FORMAT}, or a path starting ./ or ../ to a pack in the same repository.`
+    );
+  }
+  if (parent.source.startsWith("gh:") && parent.rootDir && parent.repoDir) {
+    const parentRef = parseGithubRef(parent.source);
+    const subpath = path.posix.normalize(path.posix.join(parentRef.subpath ?? "", entry)).replace(/\/$/, "");
+    if (subpath === ".." || subpath.startsWith("../") || path.posix.isAbsolute(subpath)) {
+      throw new Error(`${where}, which is outside its repository.`);
+    }
+    const ref = formatGithubRef({ ...parentRef, subpath: subpath === "." ? undefined : subpath });
+    const dir = subpath === "." ? parent.repoDir : path.join(parent.repoDir, ...subpath.split("/"));
+    if (!fs.existsSync(dir)) throw new Error(`${where}, but that folder is not in the repository.`);
+    return loadPackFromDir(dir, ref, { repoDir: parent.repoDir, commit: parent.commit });
+  }
+  if (parent.source.startsWith("local:") && parent.rootDir) {
+    const dir = path.resolve(parent.rootDir, entry);
+    if (!fs.existsSync(dir)) throw new Error(`${where}, but ${dir} does not exist.`);
+    return loadPackFromDir(dir, `local:${dir}`);
+  }
+  throw new Error(`${where}, but a relative path only works from a pack in a folder or repository.`);
+}
+
+/**
+ * Loads the given packs together with everything they include, each pack
+ * once. An included pack comes before the pack that includes it, so the
+ * including pack's rules and settings are applied last.
+ */
+export function loadPacks(sourceRefs: string[], options: LoadPackOptions): LoadedPack[] {
+  const loaded = new Map<string, LoadedPack>();
+  const ordered: LoadedPack[] = [];
+
+  const visit = (pack: LoadedPack, chain: string[]): void => {
+    if (chain.includes(pack.id)) {
+      throw new Error(`Packs include each other in a loop: ${[...chain, pack.id].join(" -> ")}`);
+    }
+    const existing = loaded.get(pack.id);
+    if (existing) {
+      // Asked for directly as well as included: it is no longer only an include.
+      if (!pack.includedBy) delete existing.includedBy;
+      return;
+    }
+    loaded.set(pack.id, pack);
+    for (const entry of pack.manifest.includes ?? []) {
+      const child = loadInclude(pack, entry, options);
+      child.includedBy = pack.id;
+      visit(child, [...chain, pack.id]);
+    }
+    ordered.push(pack);
+  };
+
+  for (const ref of sourceRefs) visit(loadPack(ref, options), []);
+  return ordered;
 }

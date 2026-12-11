@@ -87,7 +87,7 @@ describe("vibepack publish", () => {
     expect(report.listingUrl).toBeDefined();
   });
 
-  it("blocks a pack that is not on GitHub or is nested inside another repository", () => {
+  it("blocks a pack that is not on GitHub, and names the folder of one nested in a repository", () => {
     const elsewhere = runPublish(makePackRepo("https://gitlab.com/someone/my-pack.git"), {
       run: runWithVisibility("PUBLIC")
     });
@@ -99,8 +99,8 @@ describe("vibepack publish", () => {
     fs.mkdirSync(path.join(nested, "guidance"), { recursive: true });
     fs.writeFileSync(path.join(nested, "guidance", "a.md"), "a");
     const report = runPublish(nested, { run: runWithVisibility("PUBLIC") });
-    expect(report.problems.join(" ")).toContain("top of its repository");
-    expect(report.followCommand).toBeUndefined();
+    expect(report.problems).toEqual([]);
+    expect(report.followCommand).toMatch(/^npx vibepack add gh:[^/]+\/[^/]+\/inner$/);
   });
 
   it("refuses a folder with nothing in it", () => {

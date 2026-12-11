@@ -11,7 +11,7 @@ import {
   saveUserConfig
 } from "../config.js";
 import { listBuiltinPacks } from "../packs/builtins.js";
-import { loadPack } from "../packs/loader.js";
+import { loadPacks } from "../packs/loader.js";
 import { composeVibe } from "../packs/composer.js";
 import {
   assertValidProfileName,
@@ -74,11 +74,11 @@ export async function runAddPack(
   const targetProfile = options?.profile ? assertValidProfileName(options.profile) : undefined;
 
   // Validate pack loads cleanly before saving
-  const loaded = loadPack(ref, {
+  const loaded = loadPacks([ref], {
     homeDir: paths.homeDir,
     packsCacheDir: paths.packsCacheDir,
     lockfile: lock
-  });
+  }).at(-1)!;
 
   if (targetProfile) {
     const profile = ensureProfileEntry(config, targetProfile);
@@ -556,9 +556,7 @@ export function runList(paths: VibepackPaths, options?: { profile?: string | nul
   const activeProfile = resolveActiveProfile(options?.profile, state.activeProfile);
   const { config, excludeMcps } = resolveEffectiveConfig(rawConfig, activeProfile);
 
-  const packs = config.packs.map((ref) =>
-    loadPack(ref, { homeDir: paths.homeDir, packsCacheDir: paths.packsCacheDir, lockfile: lock })
-  );
+  const packs = loadPacks(config.packs, { homeDir: paths.homeDir, packsCacheDir: paths.packsCacheDir, lockfile: lock });
   const vibe = composeVibe(config, packs, { excludeMcps });
 
   lines.push("");

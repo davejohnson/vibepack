@@ -7,7 +7,7 @@ import {
   saveLockfile,
   saveState
 } from "../config.js";
-import { loadPack } from "../packs/loader.js";
+import { loadPacks } from "../packs/loader.js";
 import { composeVibe } from "../packs/composer.js";
 import { collectAllReferencedPacks, resolveActiveProfile, resolveEffectiveConfig } from "../profiles.js";
 import { resolveMcps, type FetchLike } from "../mcp/resolver.js";
@@ -69,13 +69,13 @@ export async function runSync(paths: VibepackPaths, options?: SyncOptions): Prom
   }
   const packChanges: Array<{ id: string; from?: string; to: string }> = [];
 
-  for (const packRef of config.packs) {
-    const loaded = loadPack(packRef, {
-      homeDir: paths.homeDir,
-      packsCacheDir: paths.packsCacheDir,
-      lockfile: prevLock,
-      refresh
-    });
+  const loadedPacks = loadPacks(config.packs, {
+    homeDir: paths.homeDir,
+    packsCacheDir: paths.packsCacheDir,
+    lockfile: prevLock,
+    refresh
+  });
+  for (const loaded of loadedPacks) {
     packs.push(loaded);
 
     const prev = prevLock.packs[loaded.id];
@@ -191,7 +191,7 @@ export function formatSyncReport(report: SyncReport): string {
   lines.push(
     `${prefix}Harnesses: ${report.detectedHarnesses.length > 0 ? report.detectedHarnesses.join(", ") : "(none detected)"}`
   );
-  lines.push(`${prefix}Packs (${report.packs.length}): ${report.packs.map((p) => p.id).join(", ")}`);
+  lines.push(`${prefix}Packs (${report.packs.length}): ${report.packs.map((p) => (p.includedBy ? `${p.id} (included by ${p.includedBy})` : p.id)).join(", ")}`);
 
   if (report.packChanges.length > 0) {
     lines.push("");

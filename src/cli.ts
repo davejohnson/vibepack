@@ -36,7 +36,7 @@ Commands:
     --no-sync               Only write config.json without syncing
     --force                 Overwrite existing config.json
 
-  add <pack>                Add a pack (builtin:<name>, local:<path>, or gh:owner/repo)
+  add <pack>                Add a pack (builtin:<name>, local:<path>, or gh:owner/repo[/folder])
     --profile <name>        Scope pack to a specific named profile
   remove <pack>             Remove a pack (or exclude a shared pack within --profile)
     --profile <name>        Scope removal/exclusion to a specific named profile
