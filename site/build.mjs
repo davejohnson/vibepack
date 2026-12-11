@@ -1,4 +1,4 @@
-// Builds the static vibepack.dev site into site/out.
+// Builds the static vibepack.sh site into site/out.
 // Pack details come from the built CLI, so the page cannot drift from what
 // `vibepack init` really installs. Run `npm run build` in the repo root first.
 import fs from "node:fs";
@@ -101,9 +101,10 @@ const html = `<!doctype html>
 <title>vibepack: the same agent setup in Claude Code, Codex and Antigravity</title>
 <meta name="description" content="A command-line tool that writes one set of rules, skills, MCP servers and guardrails into Claude Code, Codex and Antigravity, with every version pinned.">
 <meta name="color-scheme" content="light dark">
-<script>try { var t = localStorage.getItem("theme"); if (t === "dark" || t === "light") document.documentElement.dataset.theme = t; } catch (e) {}</script>
+<script src="theme.js"></script>
 <link rel="preload" href="fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="site.css">
+<link rel="canonical" href="https://vibepack.sh/">
 </head>
 <body>
 <header class="top">
@@ -221,37 +222,7 @@ ${listedSheet}
   <p>vibepack ${esc(pkg.version)}, MIT licensed. <a href="${repoUrl}">Source and issues on GitHub</a>.</p>
 </footer>
 
-<script>
-(() => {
-  const root = document.documentElement;
-  const button = document.querySelector(".theme");
-  const system = matchMedia("(prefers-color-scheme: dark)");
-  const current = () => root.dataset.theme || (system.matches ? "dark" : "light");
-  const label = () => {
-    button.textContent = current() === "dark" ? "Day" : "Night";
-    button.setAttribute("aria-label", current() === "dark" ? "Switch to day colours" : "Switch to night colours");
-  };
-  button.hidden = false;
-  label();
-  system.addEventListener("change", label);
-  button.addEventListener("click", () => {
-    root.dataset.theme = current() === "dark" ? "light" : "dark";
-    try { localStorage.setItem("theme", root.dataset.theme); } catch {}
-    label();
-  });
-})();
-document.addEventListener("click", async (e) => {
-  const b = e.target.closest("button[data-copy]");
-  if (!b) return;
-  try {
-    await navigator.clipboard.writeText(b.dataset.copy);
-    b.textContent = "Copied";
-  } catch {
-    b.textContent = "Select and copy";
-  }
-  setTimeout(() => (b.textContent = "Copy"), 1600);
-});
-</script>
+<script src="site.js" defer></script>
 </body>
 </html>
 `;
@@ -259,7 +230,7 @@ document.addEventListener("click", async (e) => {
 fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(path.join(out, "fonts"), { recursive: true });
 fs.writeFileSync(path.join(out, "index.html"), html);
-fs.copyFileSync(path.join(here, "site.css"), path.join(out, "site.css"));
+for (const file of ["site.css", "site.js", "theme.js"]) fs.copyFileSync(path.join(here, file), path.join(out, file));
 const fonts = {
   "archivo.woff2": "@fontsource-variable/archivo/files/archivo-latin-standard-normal.woff2",
   "plex-mono.woff2": "@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-normal.woff2"

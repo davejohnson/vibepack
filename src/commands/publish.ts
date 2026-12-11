@@ -18,7 +18,7 @@ export interface PublishReport {
   /** owner/repo on GitHub, when the pack's origin remote points there */
   repo?: string;
   followCommand?: string;
-  /** Prefilled request to list the pack on vibepack.dev; only set when nothing blocks sharing */
+  /** Prefilled request to list the pack on vibepack.sh; only set when nothing blocks sharing */
   listingUrl?: string;
   /** Things that stop other people following the pack */
   problems: string[];
@@ -170,7 +170,7 @@ export function runPublish(dir: string, options?: { run?: Run }): PublishReport 
     isPublic = visibility.stdout.toUpperCase() === "PUBLIC";
     if (!isPublic) {
       report.notes.push(
-        "The repository is private. People you have given access can follow it, but it cannot be listed on vibepack.dev."
+        "The repository is private. People you have given access can follow it, but it cannot be listed on vibepack.sh."
       );
     }
   } else {
@@ -181,7 +181,7 @@ export function runPublish(dir: string, options?: { run?: Run }): PublishReport 
     report.followCommand = `npx vibepack add gh:${repo}${subpath ? `/${subpath}` : ""}`;
     if (isPublic !== false) {
       const body = [
-        `Please list this pack on vibepack.dev.`,
+        `Please list this pack on vibepack.sh.`,
         ``,
         `Repository: https://github.com/${repo}`,
         `Follow line: ${report.followCommand}`,
@@ -220,7 +220,7 @@ export function formatPublishReport(report: PublishReport): string {
     out.push("", "Anyone can follow this pack with:", `  ${report.followCommand}`);
   }
   if (report.listingUrl) {
-    out.push("", "To ask for it to be listed on vibepack.dev, open:", `  ${report.listingUrl}`);
+    out.push("", "To ask for it to be listed on vibepack.sh, open:", `  ${report.listingUrl}`);
   }
   if (!report.problems.length) {
     out.push("", "Nothing was changed or sent.");
