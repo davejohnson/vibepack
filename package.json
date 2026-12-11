@@ -1,6 +1,6 @@
 {
   "name": "vibepack",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Portable vibe packs, version-pinned MCP servers, and auto-mode guardrails across Antigravity, Claude Code, and Codex.",
   "type": "module",
   "license": "MIT",
