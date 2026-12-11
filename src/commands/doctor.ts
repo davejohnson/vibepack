@@ -62,11 +62,13 @@ export async function runDoctor(
   let activeProfile: string | undefined;
   let config = rawConfig;
   let excludeMcps = new Set<string>();
+  let excludePacks = new Set<string>();
   try {
     activeProfile = resolveActiveProfile(options?.profile, state.activeProfile);
     const resolved = resolveEffectiveConfig(rawConfig, activeProfile);
     config = resolved.config;
     excludeMcps = resolved.excludeMcps;
+    excludePacks = resolved.excludePacks;
   } catch (err) {
     return {
       sections: [
@@ -92,7 +94,8 @@ export async function runDoctor(
   const packs = loadPacks(config.packs, {
     homeDir: paths.homeDir,
     packsCacheDir: paths.packsCacheDir,
-    lockfile: lock
+    lockfile: lock,
+    exclude: excludePacks
   });
   const vibe = composeVibe(config, packs, { excludeMcps });
   const mcpResolution = await resolveMcps(vibe.mcps, lock, { offline: true });

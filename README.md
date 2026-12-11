@@ -66,7 +66,9 @@ A pack can also bring other packs with it. List them under `includes` in its `vi
 }
 ```
 
-An entry is a built-in pack, a GitHub pack, or a path starting `./` or `../` to another pack in the same repository. Included packs are installed and pinned along with the pack that includes them, each one once, and `vibepack sync` shows which pack brought each in. A pack followed from GitHub cannot include anything outside its repository or on the follower's disk.
+An entry is a built-in pack, a GitHub pack, or a path starting `./` or `../` to another pack in the same repository. Included packs are installed and pinned along with the pack that includes them, each one once, and `vibepack sync` shows which pack brought each in. A pack followed from GitHub cannot include anything outside its repository or on the follower's disk. Folder names in a reference use only letters, numbers, dots, hyphens and underscores.
+
+If you follow a pack directly and another pack also includes it, your direct copy and its pinned version are the one installed. A pack that a profile excludes is not brought back by an include.
 
 ## Multi-machine sync & named profiles
 

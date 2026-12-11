@@ -223,6 +223,8 @@ export interface LockedPack {
   source: string;
   version: string;
   commit?: string;
+  /** Set when the pack is installed only because this other pack includes it. */
+  includedBy?: string;
   updatedAt: string;
 }
 

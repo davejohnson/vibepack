@@ -181,6 +181,14 @@ export interface GithubPackRef {
 
 const GITHUB_REF_FORMAT = "gh:owner/repo[/path][@ref]";
 
+export const SAFE_FOLDER_NAME_RULE =
+  "Folder names in a pack reference may only use letters, numbers, dots, hyphens and underscores, so the reference is safe to paste into a terminal.";
+
+/** True for a folder name that needs no quoting in a shell and cannot climb out of a repository. */
+export function isSafeFolderName(segment: string): boolean {
+  return /^[A-Za-z0-9._-]+$/.test(segment) && segment !== "." && segment !== "..";
+}
+
 export function parseGithubRef(ref: string): GithubPackRef {
   const stripped = ref.slice("gh:".length);
   const at = stripped.indexOf("@");
@@ -195,6 +203,9 @@ export function parseGithubRef(ref: string): GithubPackRef {
       `Invalid GitHub pack reference "${ref}". The path must name a folder inside the repository. Expected format: ${GITHUB_REF_FORMAT}`
     );
   }
+  if (!rest.every(isSafeFolderName)) {
+    throw new Error(`Invalid GitHub pack reference "${ref}". ${SAFE_FOLDER_NAME_RULE}`);
+  }
   return { owner, repo, subpath: rest.length ? rest.join("/") : undefined, gitRef };
 }
 
@@ -205,19 +216,29 @@ export function formatGithubRef(parts: GithubPackRef): string {
 }
 
 /**
+ * Name of the folder that holds the checkout for one GitHub pack reference.
+ * Every repository, pack folder and pinned ref gets its own checkout, so two
+ * references can never share (and switch) one working tree. `%` cannot occur
+ * in an owner, repository or folder name, which keeps the parts apart.
+ */
+export function githubCacheName(sourceRef: string): string {
+  const { owner, repo, subpath, gitRef } = parseGithubRef(sourceRef);
+  const folder = subpath ? subpath.split("/").map((part) => `%2F${part}`).join("") : "";
+  const pinned = gitRef ? `%40${encodeURIComponent(gitRef).replace(/\./g, "%2E")}` : "";
+  return `${owner}__${repo}${folder}${pinned}`;
+}
+
+/**
  * Clones or updates the repository behind a GitHub pack reference and returns
  * the top of that checkout. The pack itself may sit in a folder inside it.
- * Each pack folder gets its own checkout so that two packs from one
- * repository can be pinned to different commits.
  */
 export function fetchGithubPackDir(
   sourceRef: string,
   packsCacheDir: string,
   options?: { refresh?: boolean; lockedCommit?: string }
 ): string {
-  const { owner, repo, subpath, gitRef } = parseGithubRef(sourceRef);
-  const cacheName = [owner, repo, ...(subpath ? subpath.split("/") : [])].join("__");
-  const cacheDir = path.join(packsCacheDir, cacheName);
+  const { owner, repo, gitRef } = parseGithubRef(sourceRef);
+  const cacheDir = path.join(packsCacheDir, githubCacheName(sourceRef));
   ensureDir(packsCacheDir);
 
   if (!fs.existsSync(path.join(cacheDir, ".git"))) {
@@ -273,7 +294,20 @@ function loadGithubPack(ghRef: string, options: LoadPackOptions): LoadedPack {
   if (!fs.existsSync(packDir)) {
     throw new Error(`GitHub pack ${ghRef} has no folder "${subpath}" in its repository.`);
   }
+  assertInsideRepository(packDir, repoDir, `GitHub pack ${ghRef}`);
   return loadPackFromDir(packDir, ghRef, { repoDir, commit: getGitHeadCommit(repoDir) });
+}
+
+/** Follows links, so a folder that is a link to somewhere else on disk is refused. */
+function assertInsideRepository(dir: string, repoDir: string, what: string): void {
+  const realDir = fs.realpathSync(dir);
+  const realRepo = fs.realpathSync(repoDir);
+  if (realDir !== realRepo && !realDir.startsWith(realRepo + path.sep)) {
+    throw new Error(`${what} points outside its repository.`);
+  }
+  if (!fs.statSync(realDir).isDirectory()) {
+    throw new Error(`${what} is not a folder.`);
+  }
 }
 
 export function loadPack(sourceRef: string, options: LoadPackOptions): LoadedPack {
@@ -311,15 +345,41 @@ function isRelativeInclude(entry: string): boolean {
   return entry.startsWith("./") || entry.startsWith("../");
 }
 
+/** One entry of a pack's `includes`, worked out without reading the pack yet. */
+interface IncludeTarget {
+  /** The reference the included pack is known by. */
+  id: string;
+  /** Identifies the pack for "is this the same pack?" checks. */
+  key: string;
+  load(): LoadedPack;
+}
+
+function realPathOrSelf(dir: string): string {
+  try {
+    return fs.realpathSync(dir);
+  } catch {
+    return path.resolve(dir);
+  }
+}
+
+/** Two spellings of one local folder (`~/packs/core`, an absolute path, a link) are the same pack. */
+function packKey(pack: LoadedPack): string {
+  return pack.source.startsWith("local:") && pack.rootDir ? `local:${realPathOrSelf(pack.rootDir)}` : pack.id;
+}
+
 /**
- * Loads one entry of a pack's `includes`. A relative entry names another pack
- * in the same repository and is read from the parent's own checkout, so the
- * two always come from the same commit.
+ * Works out which pack an `includes` entry names: the reference a follower
+ * would use for it. A relative entry names another pack in the same
+ * repository and is read from the parent's own checkout.
  */
-function loadInclude(parent: LoadedPack, entry: string, options: LoadPackOptions): LoadedPack {
+export function resolveInclude(parent: LoadedPack, entry: string, options: LoadPackOptions): IncludeTarget {
   const where = `Pack ${parent.id} includes "${entry}"`;
-  if (entry.startsWith("builtin:") || entry.startsWith("gh:")) {
-    return loadPack(entry, options);
+  if (entry.startsWith("builtin:")) {
+    return { id: entry, key: entry, load: () => loadPack(entry, options) };
+  }
+  if (entry.startsWith("gh:")) {
+    const id = formatGithubRef(parseGithubRef(entry));
+    return { id, key: id, load: () => loadPack(id, options) };
   }
   if (!isRelativeInclude(entry)) {
     throw new Error(
@@ -327,20 +387,34 @@ function loadInclude(parent: LoadedPack, entry: string, options: LoadPackOptions
     );
   }
   if (parent.source.startsWith("gh:") && parent.rootDir && parent.repoDir) {
+    const repoDir = parent.repoDir;
     const parentRef = parseGithubRef(parent.source);
     const subpath = path.posix.normalize(path.posix.join(parentRef.subpath ?? "", entry)).replace(/\/$/, "");
     if (subpath === ".." || subpath.startsWith("../") || path.posix.isAbsolute(subpath)) {
       throw new Error(`${where}, which is outside its repository.`);
     }
-    const ref = formatGithubRef({ ...parentRef, subpath: subpath === "." ? undefined : subpath });
-    const dir = subpath === "." ? parent.repoDir : path.join(parent.repoDir, ...subpath.split("/"));
-    if (!fs.existsSync(dir)) throw new Error(`${where}, but that folder is not in the repository.`);
-    return loadPackFromDir(dir, ref, { repoDir: parent.repoDir, commit: parent.commit });
+    const id = formatGithubRef({ ...parentRef, subpath: subpath === "." ? undefined : subpath });
+    const dir = subpath === "." ? repoDir : path.join(repoDir, ...subpath.split("/"));
+    return {
+      id,
+      key: id,
+      load: () => {
+        if (!fs.existsSync(dir)) throw new Error(`${where}, but that folder is not in the repository.`);
+        assertInsideRepository(dir, repoDir, where);
+        return loadPackFromDir(dir, id, { repoDir, commit: parent.commit });
+      }
+    };
   }
   if (parent.source.startsWith("local:") && parent.rootDir) {
     const dir = path.resolve(parent.rootDir, entry);
-    if (!fs.existsSync(dir)) throw new Error(`${where}, but ${dir} does not exist.`);
-    return loadPackFromDir(dir, `local:${dir}`);
+    return {
+      id: `local:${dir}`,
+      key: `local:${realPathOrSelf(dir)}`,
+      load: () => {
+        if (!fs.existsSync(dir)) throw new Error(`${where}, but ${dir} does not exist.`);
+        return loadPackFromDir(dir, `local:${dir}`);
+      }
+    };
   }
   throw new Error(`${where}, but a relative path only works from a pack in a folder or repository.`);
 }
@@ -349,30 +423,49 @@ function loadInclude(parent: LoadedPack, entry: string, options: LoadPackOptions
  * Loads the given packs together with everything they include, each pack
  * once. An included pack comes before the pack that includes it, so the
  * including pack's rules and settings are applied last.
+ *
+ * A pack that is asked for directly always wins over a copy reached through
+ * an include, whatever the order, so its own pin decides what is installed.
+ * Packs named in `exclude` are never brought in by an include.
  */
-export function loadPacks(sourceRefs: string[], options: LoadPackOptions): LoadedPack[] {
-  const loaded = new Map<string, LoadedPack>();
-  const ordered: LoadedPack[] = [];
+export function loadPacks(
+  sourceRefs: string[],
+  options: LoadPackOptions & { exclude?: Iterable<string> }
+): LoadedPack[] {
+  const exclude = new Set(options.exclude ?? []);
+  const byKey = new Map<string, LoadedPack>();
+  const direct: LoadedPack[] = [];
+  for (const ref of sourceRefs) {
+    const pack = loadPack(ref, options);
+    const key = packKey(pack);
+    if (byKey.has(key)) continue;
+    byKey.set(key, pack);
+    direct.push(pack);
+  }
 
-  const visit = (pack: LoadedPack, chain: string[]): void => {
-    if (chain.includes(pack.id)) {
-      throw new Error(`Packs include each other in a loop: ${[...chain, pack.id].join(" -> ")}`);
+  const ordered: LoadedPack[] = [];
+  const done = new Set<string>();
+  const visit = (pack: LoadedPack, chain: Array<{ key: string; id: string }>): void => {
+    const key = packKey(pack);
+    if (chain.some((link) => link.key === key)) {
+      throw new Error(`Packs include each other in a loop: ${[...chain.map((link) => link.id), pack.id].join(" -> ")}`);
     }
-    const existing = loaded.get(pack.id);
-    if (existing) {
-      // Asked for directly as well as included: it is no longer only an include.
-      if (!pack.includedBy) delete existing.includedBy;
-      return;
-    }
-    loaded.set(pack.id, pack);
+    if (done.has(key)) return;
+    done.add(key);
     for (const entry of pack.manifest.includes ?? []) {
-      const child = loadInclude(pack, entry, options);
-      child.includedBy = pack.id;
-      visit(child, [...chain, pack.id]);
+      const target = resolveInclude(pack, entry, options);
+      if (exclude.has(target.id) || exclude.has(target.key)) continue;
+      let child = byKey.get(target.key);
+      if (!child) {
+        child = target.load();
+        child.includedBy = pack.id;
+        byKey.set(target.key, child);
+      }
+      visit(child, [...chain, { key, id: pack.id }]);
     }
     ordered.push(pack);
   };
 
-  for (const ref of sourceRefs) visit(loadPack(ref, options), []);
+  for (const pack of direct) visit(pack, []);
   return ordered;
 }

@@ -554,9 +554,14 @@ export function runList(paths: VibepackPaths, options?: { profile?: string | nul
   }
 
   const activeProfile = resolveActiveProfile(options?.profile, state.activeProfile);
-  const { config, excludeMcps } = resolveEffectiveConfig(rawConfig, activeProfile);
+  const { config, excludeMcps, excludePacks } = resolveEffectiveConfig(rawConfig, activeProfile);
 
-  const packs = loadPacks(config.packs, { homeDir: paths.homeDir, packsCacheDir: paths.packsCacheDir, lockfile: lock });
+  const packs = loadPacks(config.packs, {
+    homeDir: paths.homeDir,
+    packsCacheDir: paths.packsCacheDir,
+    lockfile: lock,
+    exclude: excludePacks
+  });
   const vibe = composeVibe(config, packs, { excludeMcps });
 
   lines.push("");

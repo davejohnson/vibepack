@@ -55,7 +55,7 @@ export async function runSync(paths: VibepackPaths, options?: SyncOptions): Prom
   const prevLock = loadLockfile(paths);
   const prevState = loadState(paths);
   const activeProfile = resolveActiveProfile(options?.profile, prevState.activeProfile);
-  const { config, excludeMcps } = resolveEffectiveConfig(rawConfig, activeProfile);
+  const { config, excludeMcps, excludePacks } = resolveEffectiveConfig(rawConfig, activeProfile);
   const backup = createBackupTracker(paths.backupBaseDir);
 
   // 1. Load packs (refreshing GitHub packs when requested), preserving lock entries for other profiles
@@ -67,13 +67,24 @@ export async function runSync(paths: VibepackPaths, options?: SyncOptions): Prom
       nextPackLocks[id] = locked;
     }
   }
+  // Keep the pins of packs that other profiles reach only through an include.
+  for (let added = true; added; ) {
+    added = false;
+    for (const [id, locked] of Object.entries(prevLock.packs)) {
+      if (!nextPackLocks[id] && locked.includedBy && nextPackLocks[locked.includedBy]) {
+        nextPackLocks[id] = locked;
+        added = true;
+      }
+    }
+  }
   const packChanges: Array<{ id: string; from?: string; to: string }> = [];
 
   const loadedPacks = loadPacks(config.packs, {
     homeDir: paths.homeDir,
     packsCacheDir: paths.packsCacheDir,
     lockfile: prevLock,
-    refresh
+    refresh,
+    exclude: excludePacks
   });
   for (const loaded of loadedPacks) {
     packs.push(loaded);
@@ -88,8 +99,21 @@ export async function runSync(paths: VibepackPaths, options?: SyncOptions): Prom
       source: loaded.source,
       version: loaded.manifest.version,
       commit: loaded.commit,
+      ...(loaded.includedBy ? { includedBy: loaded.includedBy } : {}),
       updatedAt: new Date().toISOString()
     };
+  }
+  // Drop pins for packs that a pack loaded just now used to include and no longer does.
+  const loadedIds = new Set(loadedPacks.map((p) => p.id));
+  for (let removed = true; removed; ) {
+    removed = false;
+    for (const [id, locked] of Object.entries(nextPackLocks)) {
+      if (!locked.includedBy || loadedIds.has(id)) continue;
+      if (loadedIds.has(locked.includedBy) || !nextPackLocks[locked.includedBy]) {
+        delete nextPackLocks[id];
+        removed = true;
+      }
+    }
   }
 
   // 2. Compose rules, skills, guidance, guardrails, MCPs

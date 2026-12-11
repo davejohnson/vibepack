@@ -1,5 +1,7 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
+import { resolveInclude } from "../packs/loader.js";
 import { runCommand } from "../utils/exec.js";
 import type { LoadedPack, PackManifest } from "../types.js";
 
@@ -158,6 +160,11 @@ function filesFromPack(name: string, source: LoadedPack): { files: Record<string
   if (source.mcps.length) manifest.mcps = source.mcps;
   if (source.guardrails) manifest.guardrails = source.guardrails;
   if (source.prerequisites.length) manifest.prerequisites = source.prerequisites;
+  if (source.manifest.includes?.length) {
+    // The copy lives somewhere else, so a path to a neighbour becomes the neighbour's own reference.
+    const anywhere = { homeDir: os.homedir(), packsCacheDir: "" };
+    manifest.includes = source.manifest.includes.map((entry) => resolveInclude(source, entry, anywhere).id);
+  }
 
   files["vibepack.json"] = `${JSON.stringify(manifest, null, 2)}\n`;
   files["README.md"] = readme(name, source.id);

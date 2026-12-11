@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
-import { loadPackFromDir } from "../packs/loader.js";
+import { isSafeFolderName, loadPackFromDir, parseGithubRef, SAFE_FOLDER_NAME_RULE } from "../packs/loader.js";
+import { listBuiltinPacks } from "../packs/builtins.js";
 import { describePackContents, type PackContentLine } from "../packs/describe.js";
 import { runCommand, type ExecResult } from "../utils/exec.js";
 import { STARTER_GUIDANCE, STARTER_RULE_MARKER, STARTER_SKILL } from "./new.js";
@@ -28,6 +29,40 @@ export interface PublishReport {
 export function parseGithubRemote(url: string): string | undefined {
   const m = url.trim().match(/github\.com[:/]([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/?$/);
   return m ? `${m[1]}/${m[2]}` : undefined;
+}
+
+/** Why followers could not get an included pack, or undefined when they can. Reads only local files. */
+function includeProblem(entry: string, packDir: string, repoTop: string): string | undefined {
+  if (entry.startsWith("builtin:")) {
+    return listBuiltinPacks().some((b) => `builtin:${b.name}` === entry) ? undefined : "but there is no built-in pack of that name.";
+  }
+  if (entry.startsWith("gh:")) {
+    try {
+      parseGithubRef(entry);
+      return undefined;
+    } catch (error) {
+      return `which is not a usable reference. ${error instanceof Error ? error.message : String(error)}`;
+    }
+  }
+  if (!(entry.startsWith("./") || entry.startsWith("../"))) {
+    return "which followers cannot get. Include a built-in pack, a GitHub pack, or a pack in this repository by a path starting ./ or ../.";
+  }
+  const target = path.resolve(packDir, entry);
+  if (!fs.existsSync(target)) return "but that folder does not exist.";
+  const real = fs.realpathSync(target);
+  if (real !== repoTop && !real.startsWith(repoTop + path.sep)) {
+    return "which followers cannot get because it is outside this repository.";
+  }
+  if (real === packDir) return "which is this pack itself.";
+  if (!fs.statSync(real).isDirectory()) return "which is a file, not a pack folder.";
+  const inRepo = path.relative(repoTop, real).split(path.sep);
+  if (!inRepo.every(isSafeFolderName)) return `but its folder name is not usable. ${SAFE_FOLDER_NAME_RULE}`;
+  try {
+    loadPackFromDir(real, "local:.");
+  } catch (error) {
+    return `which is not a pack. ${error instanceof Error ? error.message : String(error)}`;
+  }
+  return undefined;
 }
 
 /**
@@ -74,17 +109,12 @@ export function runPublish(dir: string, options?: { run?: Run }): PublishReport 
   }
   const repoTop = fs.realpathSync(top.stdout);
   const subpath = path.relative(repoTop, absDir).split(path.sep).join("/");
+  if (subpath && !subpath.split("/").every(isSafeFolderName)) {
+    report.problems.push(`The pack's folder is "${subpath}". ${SAFE_FOLDER_NAME_RULE} Rename the folder.`);
+  }
   for (const entry of pack.manifest.includes ?? []) {
-    if (entry.startsWith("builtin:") || entry.startsWith("gh:")) continue;
-    const target = path.resolve(absDir, entry);
-    const inRepo = target === repoTop || target.startsWith(repoTop + path.sep);
-    if (!(entry.startsWith("./") || entry.startsWith("../")) || !inRepo) {
-      report.problems.push(
-        `It includes "${entry}", which followers cannot get. Include a built-in pack, a GitHub pack, or a pack in this repository by a path starting ./ or ../.`
-      );
-    } else if (!fs.existsSync(target)) {
-      report.problems.push(`It includes "${entry}", but that folder does not exist.`);
-    }
+    const problem = includeProblem(entry, absDir, repoTop);
+    if (problem) report.problems.push(`It includes "${entry}", ${problem}`);
   }
 
   const remote = run("git", ["-C", absDir, "remote", "get-url", "origin"]);
