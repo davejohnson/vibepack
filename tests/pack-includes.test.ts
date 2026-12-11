@@ -620,4 +620,65 @@ describe("third review", () => {
     expect(report.followCommand).toBeUndefined();
     expect(report.problems.join(" ")).toContain("gh:someone/other");
   });
+
+  it("stop when two pinned bundles include the same neighbour from different versions", () => {
+    const cacheDir = tempDir("vibepack-cache-");
+    for (const bundle of ["a", "b"]) {
+      cachedGithubRepo(cacheDir, bundle, (repo) => {
+        writePack(path.join(repo, "core"), "core");
+        fs.writeFileSync(path.join(repo, "core", "guidance", `${bundle}.md`), bundle);
+        writePack(path.join(repo, bundle), bundle, ["../core"]);
+      });
+    }
+    expect(() => loadPacks(["gh:someone/packs/a", "gh:someone/packs/b"], loadOptions(cacheDir))).toThrow(
+      /both include gh:someone\/packs\/core, but from different versions/
+    );
+    const packs = loadPacks(["gh:someone/packs/a"], loadOptions(cacheDir));
+    expect(packs.map((p) => p.id)).toEqual(["gh:someone/packs/core", "gh:someone/packs/a"]);
+  });
+
+  it("tell folders apart by case, and treat a link to a pack in the repository as that pack", () => {
+    const caseSensitive = !fs.existsSync(path.join(os.tmpdir().toUpperCase()));
+    const cacheDir = tempDir("vibepack-cache-");
+    cachedGithubRepo(cacheDir, "all", (repo) => {
+      writePack(path.join(repo, "core"), "core");
+      if (caseSensitive) writePack(path.join(repo, "Core"), "upper");
+      fs.symlinkSync("core", path.join(repo, "alias"));
+      writePack(path.join(repo, "all"), "all", caseSensitive ? ["../core", "../Core", "../alias"] : ["../core", "../alias"]);
+    });
+    const packs = loadPacks(["gh:someone/packs/all"], loadOptions(cacheDir));
+    expect(packs.map((p) => p.manifest.name)).toEqual(caseSensitive ? ["core", "upper", "all"] : ["core", "all"]);
+
+    const excluding = loadPacks(["gh:someone/packs/all"], { ...loadOptions(cacheDir), exclude: ["gh:Someone/Packs/core"] });
+    expect(excluding.map((p) => p.manifest.name)).not.toContain("core");
+  });
+
+  it("publish blocks a neighbour whose files link to somewhere on the author's disk", () => {
+    const outside = tempDir("vibepack-outside-");
+    fs.writeFileSync(path.join(outside, "SKILL.md"), "# s");
+    const repo = tempDir("vibepack-repo-");
+    writePack(path.join(repo, "core"), "core");
+    fs.mkdirSync(path.join(repo, "core", "skills"));
+    fs.symlinkSync(outside, path.join(repo, "core", "skills", "mine"));
+    writePack(path.join(repo, "all"), "all", ["../core"]);
+    commitAll(repo);
+    const report = runPublish(path.join(repo, "all"), { run });
+    expect(report.followCommand).toBeUndefined();
+    expect(report.problems.join(" ")).toContain("outside its repository");
+  });
+
+  it("add a shared pack on a machine whose active profile excludes one that is not available here", async () => {
+    const root = tempDir("vibepack-packs-");
+    writePack(path.join(root, "here"), "here");
+    const missing = `local:${path.join(root, "workstation-only")}`;
+    const paths = makeHome();
+    const config = loadUserConfig(paths)!;
+    config.packs = [missing];
+    config.profiles = { laptop: { excludePacks: [missing] } };
+    saveUserConfig(paths, config);
+    await runSync(paths, { ...offline, profile: "laptop" });
+
+    await runAddPack(paths, `local:${path.join(root, "here")}`, { noSync: true });
+    expect(loadUserConfig(paths)!.packs).toEqual([missing, `local:${path.join(root, "here")}`]);
+  });
 });

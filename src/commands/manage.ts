@@ -76,7 +76,9 @@ export async function runAddPack(
   // Validate pack loads cleanly before saving
   // Check it alongside what is already followed, the way sync will load it: a pack
   // followed directly takes the place of the copy a bundle would bring.
-  const targetEntry = targetProfile ? config.profiles?.[targetProfile] : undefined;
+  // Without --profile the pack joins the shared list, and this machine will load it under its active profile.
+  const checkedProfile = targetProfile ?? state.activeProfile;
+  const targetEntry = checkedProfile ? config.profiles?.[checkedProfile] : undefined;
   const excluded = new Set(targetEntry?.excludePacks ?? []);
   excluded.delete(ref);
   const alreadyFollowed = [...config.packs.filter((p) => !excluded.has(p)), ...(targetEntry?.packs ?? [])];
@@ -580,7 +582,9 @@ export function runList(paths: VibepackPaths, options?: { profile?: string | nul
   lines.push(`Active packs (${packs.length}):`);
   for (const p of packs) {
     const locked = lock.packs[p.id];
-    const ver = locked?.commit ? locked.commit.slice(0, 7) : p.manifest.version;
+    // An included pack comes with the pack that includes it, not from its own pin.
+    const commit = p.includedBy ? p.commit : locked?.commit;
+    const ver = commit ? commit.slice(0, 7) : p.manifest.version;
     lines.push(`  - ${p.id} @ ${ver}${p.manifest.description ? ` — ${p.manifest.description}` : ""}`);
   }
 

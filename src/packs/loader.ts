@@ -409,6 +409,8 @@ interface IncludeTarget {
   id: string;
   /** Identifies the pack for "is this the same pack?" checks. */
   key: string;
+  /** Commit the pack would be read at, when it comes from a repository checkout. */
+  commit?: string;
   load(): LoadedPack;
 }
 
@@ -423,13 +425,24 @@ function realPathOrSelf(dir: string): string {
 /** Two spellings of one local folder (`~/packs/core`, an absolute path, a link) are the same pack. */
 function packKey(pack: LoadedPack): string {
   if (pack.source.startsWith("local:") && pack.rootDir) return `local:${realPathOrSelf(pack.rootDir)}`;
-  if (pack.source.startsWith("gh:")) return githubKey(pack.source);
+  if (pack.source.startsWith("gh:")) return githubKey(pack.source, pack.repoDir, pack.rootDir);
   return pack.id;
 }
 
-/** One folder of one repository is one pack, whichever ref it was asked for at. */
-function githubKey(ref: string): string {
-  return formatGithubRef({ ...parseGithubRef(ref), gitRef: undefined }).toLowerCase();
+/**
+ * One folder of one repository is one pack, whichever ref it was asked for at.
+ * GitHub ignores case in owner and repository names but not in folder names.
+ * When the checkout is at hand the folder is the real one, so a link to a
+ * pack inside the repository counts as that pack.
+ */
+function githubKey(ref: string, repoDir?: string, packDir?: string): string {
+  const { owner, repo, subpath } = parseGithubRef(ref);
+  let folder = subpath ?? "";
+  if (repoDir && packDir && fs.existsSync(packDir)) {
+    const real = path.relative(fs.realpathSync(repoDir), fs.realpathSync(packDir));
+    if (!real.startsWith("..") && !path.isAbsolute(real)) folder = real.split(path.sep).join("/");
+  }
+  return `gh:${owner.toLowerCase()}/${repo.toLowerCase()}${folder ? `/${folder}` : ""}`;
 }
 
 /**
@@ -466,7 +479,8 @@ export function resolveInclude(parent: LoadedPack, entry: string, options: LoadP
     const dir = subpath === "." ? repoDir : path.join(repoDir, ...subpath.split("/"));
     return {
       id,
-      key: githubKey(id),
+      key: githubKey(id, repoDir, dir),
+      commit: parent.commit,
       load: () => {
         if (!fs.existsSync(dir)) throw new Error(`${where}, but that folder is not in the repository.`);
         assertInsideRepository(dir, repoDir, where);
@@ -509,6 +523,9 @@ export function loadPacks(
     if (ref.startsWith("gh:")) {
       try {
         exclude.add(githubKey(ref));
+        const repoDir = path.join(options.packsCacheDir, githubCacheName(ref));
+        const { subpath } = parseGithubRef(ref);
+        if (subpath) exclude.add(githubKey(ref, repoDir, path.join(repoDir, ...subpath.split("/"))));
       } catch {
         // An unusable reference excludes nothing.
       }
@@ -540,6 +557,11 @@ export function loadPacks(
       const target = resolveInclude(pack, entry, options);
       if (exclude.has(target.id) || exclude.has(target.key)) continue;
       let child = byKey.get(target.key);
+      if (child?.includedBy && target.commit && child.commit && child.commit !== target.commit) {
+        throw new Error(
+          `${child.includedBy} and ${pack.id} both include ${target.id}, but from different versions (${child.commit.slice(0, 7)} and ${target.commit.slice(0, 7)}). Follow ${target.id} directly to choose the one to install.`
+        );
+      }
       if (!child) {
         child = target.load();
         child.includedBy = pack.id;

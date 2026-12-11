@@ -50,9 +50,9 @@ function includeProblem(entry: string, packDir: string, repoTop: string): string
   const inRepo = path.relative(repoTop, real).split(path.sep).filter(Boolean);
   if (!inRepo.every(isSafeFolderName)) return `but its folder name is not usable. ${SAFE_FOLDER_NAME_RULE}`;
   try {
-    loadPackFromDir(real, "local:.");
+    loadPackFromDir(real, "local:.", { repoDir: repoTop });
   } catch (error) {
-    return `which is not a pack. ${error instanceof Error ? error.message : String(error)}`;
+    return `which followers could not load. ${error instanceof Error ? error.message : String(error)}`;
   }
   return undefined;
 }
@@ -133,6 +133,11 @@ export function runPublish(dir: string, options?: { run?: Run }): PublishReport 
   const subpath = path.relative(repoTop, absDir).split(path.sep).join("/");
   if (subpath && !subpath.split("/").every(isSafeFolderName)) {
     report.problems.push(`The pack's folder is "${subpath}". ${SAFE_FOLDER_NAME_RULE} Rename the folder.`);
+  }
+  try {
+    loadPackFromDir(absDir, "local:.", { repoDir: repoTop });
+  } catch (error) {
+    report.problems.push(`Followers could not load it. ${error instanceof Error ? error.message : String(error)}`);
   }
   report.problems.push(...includeProblems(absDir, repoTop));
 
