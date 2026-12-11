@@ -73,6 +73,12 @@ relevant follow-up if one exists. Otherwise, say no further action is needed.
 Never ask whether to close the chat or mention closing it. An error, a merge
 or a finished task does not end the chat; I decide that.
 
+Before any tool call that will make me approve it or that changes something
+outside this folder (a deploy, a launch, an apply, a merge, a delete), first
+tell me in two or three plain sentences what you are about to do, what it will
+change or cost, and why it is the right step now. The approval prompt shows me
+only a tool name, so I must be able to say yes or no from your message alone.
+
 ## Context and agents
 
 Keep routine searches, edits, tests and GitHub checks in the main chat. Start or
