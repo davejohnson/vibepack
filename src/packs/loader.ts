@@ -67,6 +67,14 @@ export function loadPackFromDir(
   const manifestPath = path.join(absDir, "vibepack.json");
   const commit = repo ? repo.commit : getGitHeadCommit(absDir);
   const repoDir = repo?.repoDir;
+  const what = `Pack ${sourceRef}`;
+  const guardFile = (file: string): void => {
+    if (repoDir) assertPathInsideRepository(file, repoDir, what);
+  };
+  const guardTree = (dir: string): void => {
+    if (repoDir) assertTreeInsideRepository(dir, repoDir, what);
+  };
+  guardFile(path.join(absDir, "vibepack.json"));
 
   if (fs.existsSync(manifestPath)) {
     const manifest = readJsonFile<PackManifest>(manifestPath);
@@ -79,6 +87,7 @@ export function loadPackFromDir(
       let content = r.content ?? "";
       if (r.file) {
         const rulePath = path.join(absDir, r.file);
+        guardFile(rulePath);
         if (!fs.existsSync(rulePath)) {
           throw new Error(`Pack "${manifest.name}" references missing rule file: ${r.file}`);
         }
@@ -93,6 +102,8 @@ export function loadPackFromDir(
       }
     }
 
+    guardTree(path.join(absDir, manifest.skillsDir ?? "skills"));
+    guardTree(path.join(absDir, manifest.guidanceDir ?? "guidance"));
     const skills = manifest.skillsDir
       ? collectSkills(path.join(absDir, manifest.skillsDir), sourceRef)
       : collectSkills(path.join(absDir, "skills"), sourceRef);
@@ -130,6 +141,9 @@ export function loadPackFromDir(
   const skillsDir = path.join(sharedDir, "skills");
   const guidanceDir = path.join(sharedDir, "guidance");
 
+  guardFile(agentsMdPath);
+  guardTree(skillsDir);
+  guardTree(guidanceDir);
   const hasAny =
     fs.existsSync(agentsMdPath) || fs.existsSync(skillsDir) || fs.existsSync(guidanceDir);
   if (!hasAny) {
@@ -298,15 +312,39 @@ function loadGithubPack(ghRef: string, options: LoadPackOptions): LoadedPack {
   return loadPackFromDir(packDir, ghRef, { repoDir, commit: getGitHeadCommit(repoDir) });
 }
 
-/** Follows links, so a folder that is a link to somewhere else on disk is refused. */
-function assertInsideRepository(dir: string, repoDir: string, what: string): void {
-  const realDir = fs.realpathSync(dir);
+/**
+ * Refuses a path that is not inside the repository once links are followed,
+ * so a pack from GitHub cannot pull in a file from elsewhere on the disk.
+ */
+function assertPathInsideRepository(target: string, repoDir: string, what: string): void {
   const realRepo = fs.realpathSync(repoDir);
-  if (realDir !== realRepo && !realDir.startsWith(realRepo + path.sep)) {
+  const real = fs.existsSync(target)
+    ? fs.realpathSync(target)
+    : path.resolve(realRepo, path.relative(path.resolve(repoDir), path.resolve(target)));
+  if (real !== realRepo && !real.startsWith(realRepo + path.sep)) {
     throw new Error(`${what} points outside its repository.`);
   }
-  if (!fs.statSync(realDir).isDirectory()) {
+}
+
+function assertInsideRepository(dir: string, repoDir: string, what: string): void {
+  assertPathInsideRepository(dir, repoDir, what);
+  if (!fs.statSync(dir).isDirectory()) {
     throw new Error(`${what} is not a folder.`);
+  }
+}
+
+/** Checks a folder and everything under it, following links to folders that stay inside the repository. */
+function assertTreeInsideRepository(dir: string, repoDir: string, what: string, seen = new Set<string>()): void {
+  if (!fs.existsSync(dir)) {
+    assertPathInsideRepository(dir, repoDir, what);
+    return;
+  }
+  assertPathInsideRepository(dir, repoDir, what);
+  const real = fs.realpathSync(dir);
+  if (seen.has(real) || !fs.statSync(real).isDirectory()) return;
+  seen.add(real);
+  for (const entry of fs.readdirSync(real)) {
+    assertTreeInsideRepository(path.join(real, entry), repoDir, what, seen);
   }
 }
 
@@ -381,6 +419,11 @@ export function resolveInclude(parent: LoadedPack, entry: string, options: LoadP
     const id = formatGithubRef(parseGithubRef(entry));
     return { id, key: id, load: () => loadPack(id, options) };
   }
+  if (entry.startsWith("local:") && parent.source.startsWith("local:")) {
+    // Your own pack on your own disk may point at another folder; publish tells you followers cannot get it.
+    const dir = expandTilde(entry.slice("local:".length), options.homeDir);
+    return { id: entry, key: `local:${realPathOrSelf(dir)}`, load: () => loadPackFromDir(dir, entry) };
+  }
   if (!isRelativeInclude(entry)) {
     throw new Error(
       `${where}, which is not allowed. Use builtin:<name>, ${GITHUB_REF_FORMAT}, or a path starting ./ or ../ to a pack in the same repository.`
@@ -393,6 +436,9 @@ export function resolveInclude(parent: LoadedPack, entry: string, options: LoadP
     if (subpath === ".." || subpath.startsWith("../") || path.posix.isAbsolute(subpath)) {
       throw new Error(`${where}, which is outside its repository.`);
     }
+    if (subpath !== "." && !subpath.split("/").every(isSafeFolderName)) {
+      throw new Error(`${where}. ${SAFE_FOLDER_NAME_RULE}`);
+    }
     const id = formatGithubRef({ ...parentRef, subpath: subpath === "." ? undefined : subpath });
     const dir = subpath === "." ? repoDir : path.join(repoDir, ...subpath.split("/"));
     return {
@@ -401,7 +447,9 @@ export function resolveInclude(parent: LoadedPack, entry: string, options: LoadP
       load: () => {
         if (!fs.existsSync(dir)) throw new Error(`${where}, but that folder is not in the repository.`);
         assertInsideRepository(dir, repoDir, where);
-        return loadPackFromDir(dir, id, { repoDir, commit: parent.commit });
+        const pack = loadPackFromDir(dir, id, { repoDir, commit: parent.commit });
+        pack.pinnedWithParent = true;
+        return pack;
       }
     };
   }
@@ -412,7 +460,9 @@ export function resolveInclude(parent: LoadedPack, entry: string, options: LoadP
       key: `local:${realPathOrSelf(dir)}`,
       load: () => {
         if (!fs.existsSync(dir)) throw new Error(`${where}, but ${dir} does not exist.`);
-        return loadPackFromDir(dir, `local:${dir}`);
+        const pack = loadPackFromDir(dir, `local:${dir}`);
+        pack.pinnedWithParent = true;
+        return pack;
       }
     };
   }
@@ -432,7 +482,13 @@ export function loadPacks(
   sourceRefs: string[],
   options: LoadPackOptions & { exclude?: Iterable<string> }
 ): LoadedPack[] {
-  const exclude = new Set(options.exclude ?? []);
+  const exclude = new Set<string>();
+  for (const ref of options.exclude ?? []) {
+    exclude.add(ref);
+    if (ref.startsWith("local:")) {
+      exclude.add(`local:${realPathOrSelf(expandTilde(ref.slice("local:".length), options.homeDir))}`);
+    }
+  }
   const byKey = new Map<string, LoadedPack>();
   const direct: LoadedPack[] = [];
   for (const ref of sourceRefs) {

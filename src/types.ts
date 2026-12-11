@@ -165,6 +165,8 @@ export interface LoadedPack {
   commit?: string;
   /** The pack whose `includes` brought this one in, when it was not asked for directly. */
   includedBy?: string;
+  /** True for an included neighbour read from the including pack's own checkout: that pack's pin covers it. */
+  pinnedWithParent?: boolean;
   rules: RuleFragment[];
   skills: SkillEntry[];
   guidance: GuidanceEntry[];

@@ -172,7 +172,8 @@ describe("packs that include other packs", () => {
     for (const name of ["core.md", "all.md"]) {
       expect(fs.existsSync(path.join(paths.homeDir, ".agents", "guidance", name)), name).toBe(true);
     }
-    expect(Object.keys(loadLockfile(paths).packs).sort()).toEqual([all, core].sort());
+    // A neighbour comes from the including pack's own checkout, so the one pin covers both.
+    expect(Object.keys(loadLockfile(paths).packs)).toEqual([all]);
     expect(formatSyncReport(report)).toContain(`${core} (included by ${all})`);
   });
 });
@@ -301,29 +302,97 @@ describe("review findings: profiles", () => {
     return { all: `local:${path.join(root, "all")}`, core: `local:${path.join(root, "core")}` };
   }
 
-  it("keep the pins of one profile's included packs when another profile syncs", async () => {
-    const { all, core } = packsOnDisk();
+  /** A pack in its own repository that includes a pack from another repository, both already in the cache. */
+  function externalInclude(paths: ReturnType<typeof makeHome>) {
+    const cache = paths.packsCacheDir;
+    const dep = path.join(cache, githubCacheName("gh:someone/dep"));
+    fs.mkdirSync(dep, { recursive: true });
+    writePack(dep, "dep");
+    const depCommit = commitAll(dep);
+    const parent = path.join(cache, githubCacheName("gh:someone/parent"));
+    fs.mkdirSync(parent, { recursive: true });
+    writePack(parent, "parent", ["gh:someone/dep"]);
+    commitAll(parent);
+    return { parent: "gh:someone/parent", dep: "gh:someone/dep", depCommit };
+  }
+
+  it("keep the pin of a pack from another repository when a different profile syncs, even one that excludes it", async () => {
     const paths = makeHome();
+    const { parent, dep, depCommit } = externalInclude(paths);
     const config = loadUserConfig(paths)!;
-    config.profiles = { a: { packs: [all] }, b: {} };
+    config.packs = [parent];
+    config.profiles = { a: {}, b: { excludePacks: [dep] }, c: { excludePacks: [parent] } };
     saveUserConfig(paths, config);
 
     await runSync(paths, { ...offline, profile: "a" });
-    expect(Object.keys(loadLockfile(paths).packs).sort()).toEqual([all, core].sort());
-    await runSync(paths, { ...offline, profile: "b" });
-    expect(Object.keys(loadLockfile(paths).packs).sort()).toEqual([all, core].sort());
+    expect(loadLockfile(paths).packs[dep]).toMatchObject({ commit: depCommit, includedBy: parent });
+    for (const profile of ["b", "c"]) {
+      await runSync(paths, { ...offline, profile });
+      expect(loadLockfile(paths).packs[dep]?.commit, profile).toBe(depCommit);
+    }
   });
 
-  it("drop the pin of a pack that is no longer included", async () => {
-    const { all, core } = packsOnDisk();
+  it("drop the pin of an included pack once the pack that included it is removed", async () => {
     const paths = makeHome();
-    await runAddPack(paths, all, { noSync: true });
+    const { parent, dep } = externalInclude(paths);
+    await runAddPack(paths, parent, { noSync: true });
     await runSync(paths, offline);
-    expect(Object.keys(loadLockfile(paths).packs)).toContain(core);
+    expect(Object.keys(loadLockfile(paths).packs).sort()).toEqual([dep, parent].sort());
 
-    writePack(all.slice("local:".length), "all", []);
+    const config = loadUserConfig(paths)!;
+    config.packs = [];
+    saveUserConfig(paths, config);
     await runSync(paths, offline);
-    expect(Object.keys(loadLockfile(paths).packs)).toEqual([all]);
+    expect(Object.keys(loadLockfile(paths).packs)).toEqual([]);
+  });
+
+  it("leave another profile's direct pin alone when this profile reaches the same pack as a neighbour", async () => {
+    const paths = makeHome();
+    const cache = paths.packsCacheDir;
+    const coreDir = path.join(cache, githubCacheName("gh:someone/packs/core"));
+    fs.mkdirSync(coreDir, { recursive: true });
+    writePack(path.join(coreDir, "core"), "core");
+    const coreCommit = commitAll(coreDir);
+    const allDir = path.join(cache, githubCacheName("gh:someone/packs/all"));
+    fs.mkdirSync(allDir, { recursive: true });
+    writePack(path.join(allDir, "core"), "core");
+    fs.writeFileSync(path.join(allDir, "core", "guidance", "newer.md"), "newer");
+    writePack(path.join(allDir, "all"), "all", ["../core"]);
+    commitAll(allDir);
+
+    const config = loadUserConfig(paths)!;
+    config.profiles = { a: { packs: ["gh:someone/packs/core"] }, b: { packs: ["gh:someone/packs/all"] } };
+    saveUserConfig(paths, config);
+
+    await runSync(paths, { ...offline, profile: "a" });
+    await runSync(paths, { ...offline, profile: "b" });
+    expect(loadLockfile(paths).packs["gh:someone/packs/core"].commit).toBe(coreCommit);
+  });
+
+  it("honour an exclusion written with ~ when the pack is included by its absolute path", async () => {
+    const paths = makeHome();
+    writePack(path.join(paths.homeDir, "packs", "core"), "core");
+    writePack(path.join(paths.homeDir, "packs", "all"), "all", ["../core"]);
+    const packs = loadPacks(["local:~/packs/all"], {
+      homeDir: paths.homeDir,
+      packsCacheDir: paths.packsCacheDir,
+      exclude: ["local:~/packs/core"]
+    });
+    expect(packs.map((p) => p.manifest.name)).toEqual(["all"]);
+  });
+
+  it("let a profile add a pack whose unavailable include that profile excludes", async () => {
+    const root = tempDir("vibepack-packs-");
+    writePack(path.join(root, "all"), "all", ["../gone"]);
+    const all = `local:${path.join(root, "all")}`;
+    const paths = makeHome();
+    const config = loadUserConfig(paths)!;
+    config.profiles = { b: { excludePacks: [`local:${path.join(root, "gone")}`] } };
+    saveUserConfig(paths, config);
+
+    await runAddPack(paths, all, { noSync: true, profile: "b" });
+    expect(loadUserConfig(paths)!.profiles!.b.packs).toEqual([all]);
+    await expect(runAddPack(paths, all, { noSync: true })).rejects.toThrow(/does not exist/);
   });
 
   it("do not bring back a pack the profile excludes because another pack includes it", async () => {
@@ -385,5 +454,93 @@ describe("review findings: publish and new", () => {
     const result = runNew("mine", { cwd: tempDir("vibepack-new-"), from: source });
     const manifest = JSON.parse(fs.readFileSync(path.join(result.dir, "vibepack.json"), "utf8"));
     expect(manifest.includes).toEqual(["gh:someone/packs/core", "builtin:cross-review"]);
+  });
+});
+
+describe("second review: files a GitHub pack may read", () => {
+  it("refuse rule, skill and guidance files that are links to somewhere else on disk", () => {
+    const outside = tempDir("vibepack-outside-");
+    fs.writeFileSync(path.join(outside, "secret.md"), "secret");
+    fs.mkdirSync(path.join(outside, "skill"));
+    fs.writeFileSync(path.join(outside, "skill", "SKILL.md"), "# s");
+
+    const cases: Array<(pack: string) => void> = [
+      (pack) => {
+        fs.symlinkSync(path.join(outside, "secret.md"), path.join(pack, "rules.md"));
+        fs.writeFileSync(path.join(pack, "vibepack.json"), JSON.stringify({ name: "p", version: "1", rules: [{ file: "rules.md" }] }));
+      },
+      (pack) => {
+        fs.writeFileSync(path.join(pack, "vibepack.json"), JSON.stringify({ name: "p", version: "1", rules: [{ file: "../../../secret.md" }] }));
+      },
+      (pack) => fs.symlinkSync(path.join(outside, "secret.md"), path.join(pack, "guidance", "leak.md")),
+      (pack) => {
+        fs.mkdirSync(path.join(pack, "skills"));
+        fs.symlinkSync(path.join(outside, "skill"), path.join(pack, "skills", "leak"));
+      },
+      (pack) => {
+        fs.mkdirSync(path.join(pack, "skills", "leak"), { recursive: true });
+        fs.symlinkSync(path.join(outside, "skill", "SKILL.md"), path.join(pack, "skills", "leak", "SKILL.md"));
+      }
+    ];
+    for (const [index, plant] of cases.entries()) {
+      const cacheDir = tempDir("vibepack-cache-");
+      cachedGithubRepo(cacheDir, "p", (repo) => {
+        writePack(path.join(repo, "p"), "p");
+        plant(path.join(repo, "p"));
+      });
+      expect(() => loadPacks(["gh:someone/packs/p"], loadOptions(cacheDir)), `case ${index}`).toThrow(/outside its repository/);
+    }
+  });
+
+  it("refuse a neighbour whose folder name could be mistaken for a pinned ref", () => {
+    const cacheDir = tempDir("vibepack-cache-");
+    cachedGithubRepo(cacheDir, "all", (repo) => {
+      writePack(path.join(repo, "core@v1"), "core");
+      writePack(path.join(repo, "all"), "all", ["../core@v1"]);
+    });
+    expect(() => loadPacks(["gh:someone/packs/all"], loadOptions(cacheDir))).toThrow(/letters, numbers/);
+  });
+});
+
+describe("second review: publish and new", () => {
+  const run = (cmd: string, args: string[]) => {
+    if (cmd === "gh") return { ok: true, stdout: "PUBLIC", stderr: "", status: 0 };
+    if (args.includes("get-url")) return { ok: true, stdout: "git@github.com:someone/packs.git", stderr: "", status: 0 };
+    try {
+      return { ok: true, stdout: execFileSync(cmd, args, { encoding: "utf8", stdio: "pipe" }).trim(), stderr: "", status: 0 };
+    } catch {
+      return { ok: false, stdout: "", stderr: "failed", status: 1 };
+    }
+  };
+
+  it("publish blocks neighbours that include each other", () => {
+    const repo = tempDir("vibepack-repo-");
+    writePack(path.join(repo, "a"), "a", ["../b"]);
+    writePack(path.join(repo, "b"), "b", ["../a"]);
+    commitAll(repo);
+    const report = runPublish(path.join(repo, "a"), { run });
+    expect(report.followCommand).toBeUndefined();
+    expect(report.problems.join(" ")).toContain("loop");
+  });
+
+  it("publish accepts a nested pack that includes the pack at the top of the repository", () => {
+    const repo = tempDir("vibepack-repo-");
+    writePack(repo, "top");
+    writePack(path.join(repo, "go"), "go", ["../"]);
+    commitAll(repo);
+    const report = runPublish(path.join(repo, "go"), { run });
+    expect(report.problems).toEqual([]);
+    expect(report.followCommand).toBe("npx vibepack add gh:someone/packs/go");
+  });
+
+  it("new --from a pack on disk makes a copy that still loads with its includes", () => {
+    const root = tempDir("vibepack-packs-");
+    writePack(path.join(root, "core"), "core");
+    writePack(path.join(root, "all"), "all", ["../core"]);
+    const source = loadPack(`local:${path.join(root, "all")}`, loadOptions());
+
+    const result = runNew("mine", { cwd: tempDir("vibepack-new-"), from: source });
+    const packs = loadPacks([`local:${result.dir}`], loadOptions());
+    expect(packs.map((p) => p.manifest.name)).toEqual(["core", "mine"]);
   });
 });

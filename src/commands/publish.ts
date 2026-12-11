@@ -55,12 +55,32 @@ function includeProblem(entry: string, packDir: string, repoTop: string): string
   }
   if (real === packDir) return "which is this pack itself.";
   if (!fs.statSync(real).isDirectory()) return "which is a file, not a pack folder.";
-  const inRepo = path.relative(repoTop, real).split(path.sep);
+  const inRepo = path.relative(repoTop, real).split(path.sep).filter(Boolean);
   if (!inRepo.every(isSafeFolderName)) return `but its folder name is not usable. ${SAFE_FOLDER_NAME_RULE}`;
   try {
     loadPackFromDir(real, "local:.");
   } catch (error) {
     return `which is not a pack. ${error instanceof Error ? error.message : String(error)}`;
+  }
+  return undefined;
+}
+
+/** Follows includes between packs in this repository and reports the first loop, if any. Reads only local files. */
+function findIncludeLoop(packDir: string, repoTop: string, chain: string[] = []): string | undefined {
+  const label = (dir: string): string => path.relative(repoTop, dir).split(path.sep).join("/") || "(top of the repository)";
+  if (chain.includes(packDir)) return [...chain, packDir].map(label).join(" -> ");
+  let includes: string[] = [];
+  try {
+    includes = loadPackFromDir(packDir, "local:.").manifest.includes ?? [];
+  } catch {
+    return undefined;
+  }
+  for (const entry of includes) {
+    if (!(entry.startsWith("./") || entry.startsWith("../"))) continue;
+    const target = path.resolve(packDir, entry);
+    if (!fs.existsSync(target)) continue;
+    const found = findIncludeLoop(fs.realpathSync(target), repoTop, [...chain, packDir]);
+    if (found) return found;
   }
   return undefined;
 }
@@ -112,10 +132,16 @@ export function runPublish(dir: string, options?: { run?: Run }): PublishReport 
   if (subpath && !subpath.split("/").every(isSafeFolderName)) {
     report.problems.push(`The pack's folder is "${subpath}". ${SAFE_FOLDER_NAME_RULE} Rename the folder.`);
   }
+  let includesUsable = true;
   for (const entry of pack.manifest.includes ?? []) {
     const problem = includeProblem(entry, absDir, repoTop);
-    if (problem) report.problems.push(`It includes "${entry}", ${problem}`);
+    if (problem) {
+      includesUsable = false;
+      report.problems.push(`It includes "${entry}", ${problem}`);
+    }
   }
+  const loop = includesUsable ? findIncludeLoop(absDir, repoTop) : undefined;
+  if (loop) report.problems.push(`Its includes go round in a loop: ${loop}. Followers could not add it.`);
 
   const remote = run("git", ["-C", absDir, "remote", "get-url", "origin"]);
   const repo = remote.ok ? parseGithubRemote(remote.stdout) : undefined;

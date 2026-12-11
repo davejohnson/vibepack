@@ -77,7 +77,8 @@ export async function runAddPack(
   const loaded = loadPacks([ref], {
     homeDir: paths.homeDir,
     packsCacheDir: paths.packsCacheDir,
-    lockfile: lock
+    lockfile: lock,
+    exclude: targetProfile ? config.profiles?.[targetProfile]?.excludePacks : undefined
   }).at(-1)!;
 
   if (targetProfile) {

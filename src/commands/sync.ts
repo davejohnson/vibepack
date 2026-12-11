@@ -88,6 +88,9 @@ export async function runSync(paths: VibepackPaths, options?: SyncOptions): Prom
   });
   for (const loaded of loadedPacks) {
     packs.push(loaded);
+    // A neighbour read from the including pack's checkout has no pin of its own:
+    // the including pack's pin covers it, and it must not touch a pin another profile holds.
+    if (loaded.includedBy && loaded.pinnedWithParent) continue;
 
     const prev = prevLock.packs[loaded.id];
     const nextVersion = loaded.commit ? loaded.commit.slice(0, 7) : loaded.manifest.version;
@@ -103,19 +106,6 @@ export async function runSync(paths: VibepackPaths, options?: SyncOptions): Prom
       updatedAt: new Date().toISOString()
     };
   }
-  // Drop pins for packs that a pack loaded just now used to include and no longer does.
-  const loadedIds = new Set(loadedPacks.map((p) => p.id));
-  for (let removed = true; removed; ) {
-    removed = false;
-    for (const [id, locked] of Object.entries(nextPackLocks)) {
-      if (!locked.includedBy || loadedIds.has(id)) continue;
-      if (loadedIds.has(locked.includedBy) || !nextPackLocks[locked.includedBy]) {
-        delete nextPackLocks[id];
-        removed = true;
-      }
-    }
-  }
-
   // 2. Compose rules, skills, guidance, guardrails, MCPs
   const vibe = composeVibe(config, packs, { excludeMcps });
 
