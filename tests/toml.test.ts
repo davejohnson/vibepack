@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  addTomlTableBoolean,
   addTopLevelTomlString,
   hasTopLevelTomlKey,
   parseCodexMcpServer,
+  readTomlTableBoolean,
   readTopLevelTomlString,
   upsertCodexConfigToml
 } from "../src/mcp/toml.js";
@@ -106,5 +108,27 @@ describe("top-level TOML string keys", () => {
     const multiLine = `notify = [\n  "a",\n  ["nested"],\n]\nmodel = "x"\n\n[tui]\n`;
     const res = addTopLevelTomlString(multiLine, "approvals_reviewer", "auto_review");
     expect(res.content).toBe(`notify = [\n  "a",\n  ["nested"],\n]\nmodel = "x"\napprovals_reviewer = "auto_review"\n\n[tui]\n`);
+  });
+});
+
+describe("codex table booleans", () => {
+  it("adds a missing table at the end and reads the value back", () => {
+    const res = addTomlTableBoolean(`model = "x"\n\n[tui]\ntheme = "dark"\n`, "sandbox_workspace_write", "network_access", true);
+    expect(res.added).toBe(true);
+    expect(res.content).toBe(`model = "x"\n\n[tui]\ntheme = "dark"\n\n[sandbox_workspace_write]\nnetwork_access = true\n`);
+    expect(readTomlTableBoolean(res.content, "sandbox_workspace_write", "network_access")).toBe(true);
+  });
+
+  it("adds the key inside an existing table without touching its neighbours", () => {
+    const existing = `[sandbox_workspace_write]\nwritable_roots = ["/data"]\n\n[tui]\ntheme = "dark"\n`;
+    const res = addTomlTableBoolean(existing, "sandbox_workspace_write", "network_access", true);
+    expect(res.content).toBe(`[sandbox_workspace_write]\nwritable_roots = ["/data"]\nnetwork_access = true\n\n[tui]\ntheme = "dark"\n`);
+  });
+
+  it("leaves an existing value alone, and ignores the same key in another table", () => {
+    const off = `[sandbox_workspace_write]\nnetwork_access = false # my choice\n`;
+    expect(addTomlTableBoolean(off, "sandbox_workspace_write", "network_access", true)).toEqual({ content: off, added: false });
+    expect(readTomlTableBoolean(off, "sandbox_workspace_write", "network_access")).toBe(false);
+    expect(readTomlTableBoolean(`[other]\nnetwork_access = true\n`, "sandbox_workspace_write", "network_access")).toBeNull();
   });
 });

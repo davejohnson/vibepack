@@ -77,6 +77,12 @@ export interface GuardrailPolicy {
   denyMcp?: string[];
   /** Allow native web search/fetch tools where supported */
   allowNativeWeb?: boolean;
+  /**
+   * Let sandboxed agent commands reach the network, for unattended work that
+   * pushes, fetches or installs packages. Off by default. Only your own config
+   * or profile can turn it on; packs cannot. Applies to Codex.
+   */
+  sandboxNetwork?: boolean;
 }
 
 export interface RuleFragment {
@@ -266,7 +272,7 @@ export interface ComposedVibe {
   guidance: GuidanceEntry[];
   mcps: McpSpec[];
   guardrails: Required<
-    Pick<GuardrailPolicy, "mode" | "allow" | "ask" | "deny" | "allowMcp" | "askMcp" | "denyMcp" | "allowNativeWeb">
+    Pick<GuardrailPolicy, "mode" | "allow" | "ask" | "deny" | "allowMcp" | "askMcp" | "denyMcp" | "allowNativeWeb" | "sandboxNetwork">
   >;
   prerequisites: PrerequisiteSpec[];
 }

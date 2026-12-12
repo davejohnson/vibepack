@@ -64,7 +64,9 @@ function mergeGuardrails(
     askMcp: Array.from(new Set([...(base.askMcp ?? []), ...(override.askMcp ?? [])])),
     denyMcp: Array.from(new Set([...(base.denyMcp ?? []), ...(override.denyMcp ?? [])])),
     allowNativeWeb:
-      override.allowNativeWeb !== undefined ? override.allowNativeWeb : base.allowNativeWeb
+      override.allowNativeWeb !== undefined ? override.allowNativeWeb : base.allowNativeWeb,
+    sandboxNetwork:
+      override.sandboxNetwork !== undefined ? override.sandboxNetwork : base.sandboxNetwork
   };
 }
 

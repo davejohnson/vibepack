@@ -135,7 +135,9 @@ export function composeVibe(
       allowMcp: Array.from(new Set(allowMcp)),
       askMcp: Array.from(new Set(askMcp)),
       denyMcp: Array.from(new Set(denyMcp)),
-      allowNativeWeb
+      allowNativeWeb,
+      // Never taken from a pack: widening the sandbox is the user's decision alone.
+      sandboxNetwork: config.guardrails?.sandboxNetwork ?? false
     },
     prerequisites: Array.from(prereqsMap.values())
   };

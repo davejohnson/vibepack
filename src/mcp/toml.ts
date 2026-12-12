@@ -292,3 +292,54 @@ export function addTopLevelTomlString(
   if (!content.endsWith("\n")) content += "\n";
   return { content, added: true };
 }
+
+/** Line range [start, end) of the body of `[table]`, or null when the table is absent. */
+function tableBody(lines: string[], table: string): { start: number; end: number } | null {
+  const header = new RegExp(`^\\s*\\[${table.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\]\\s*(#.*)?$`);
+  const at = lines.findIndex((line) => header.test(line));
+  if (at === -1) return null;
+  let end = at + 1;
+  while (end < lines.length && !/^\s*\[/.test(lines[end])) end += 1;
+  return { start: at + 1, end };
+}
+
+/** Reads a boolean from `[table]`, or null when the table or key is absent or the value is not a boolean. */
+export function readTomlTableBoolean(tomlText: string, table: string, key: string): boolean | null {
+  const lines = tomlText.split("\n");
+  const body = tableBody(lines, table);
+  if (!body) return null;
+  const pattern = topLevelKeyPattern(key);
+  for (let i = body.start; i < body.end; i += 1) {
+    const match = pattern.exec(lines[i]);
+    if (!match) continue;
+    const raw = match[1].replace(/\s+#.*$/, "").trim();
+    return raw === "true" ? true : raw === "false" ? false : null;
+  }
+  return null;
+}
+
+/**
+ * Adds `key = value` under `[table]` when the key is not there yet, creating
+ * the table at the end if needed. An existing value is the user's choice and
+ * is left untouched.
+ */
+export function addTomlTableBoolean(
+  tomlText: string,
+  table: string,
+  key: string,
+  value: boolean
+): { content: string; added: boolean } {
+  const lines = tomlText.split("\n");
+  const body = tableBody(lines, table);
+  const entry = `${tomlKey(key)} = ${value}`;
+  if (!body) {
+    const base = tomlText.trimEnd();
+    return { content: `${base}${base ? "\n\n" : ""}[${table}]\n${entry}\n`, added: true };
+  }
+  const pattern = topLevelKeyPattern(key);
+  if (lines.slice(body.start, body.end).some((line) => pattern.test(line))) return { content: tomlText, added: false };
+  let insertAt = body.end;
+  while (insertAt > body.start && lines[insertAt - 1].trim() === "") insertAt -= 1;
+  lines.splice(insertAt, 0, entry);
+  return { content: lines.join("\n"), added: true };
+}

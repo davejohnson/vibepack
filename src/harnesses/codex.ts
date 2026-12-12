@@ -4,9 +4,11 @@ import type { VibepackPaths } from "../paths.js";
 import type { ComposedVibe, HarnessManagedState, PinnedMcp } from "../types.js";
 import { compileMcpLauncher, shouldInstallMcpForHarness, type CompiledMcpLauncher } from "../mcp/resolver.js";
 import {
+  addTomlTableBoolean,
   addTopLevelTomlString,
   hasTopLevelTomlKey,
   parseCodexMcpServer,
+  readTomlTableBoolean,
   readTopLevelTomlString,
   upsertCodexConfigToml
 } from "../mcp/toml.js";
@@ -18,6 +20,10 @@ import { syncRegularFile, syncSymlink, type SyncAction } from "./shared.js";
 /** Codex config key and value that route approval requests to its automatic reviewer. */
 export const CODEX_APPROVALS_KEY = "approvals_reviewer";
 export const CODEX_AUTO_REVIEW = "auto_review";
+export const CODEX_SANDBOX_MODE_KEY = "sandbox_mode";
+export const CODEX_WORKSPACE_WRITE = "workspace-write";
+export const CODEX_SANDBOX_TABLE = "sandbox_workspace_write";
+export const CODEX_NETWORK_KEY = "network_access";
 
 export function syncCodex(
   paths: VibepackPaths,
@@ -73,10 +79,25 @@ export function syncCodex(
     ? addTopLevelTomlString(tomlRes.content, CODEX_APPROVALS_KEY, CODEX_AUTO_REVIEW)
     : { content: tomlRes.content, added: false };
 
+  // 6. Sandbox network access, only when the user's config asks for it (and only when unset)
+  const modeRes = vibe.guardrails.sandboxNetwork
+    ? addTopLevelTomlString(autoRes.content, CODEX_SANDBOX_MODE_KEY, CODEX_WORKSPACE_WRITE)
+    : { content: autoRes.content, added: false };
+  const networkRes = vibe.guardrails.sandboxNetwork
+    ? addTomlTableBoolean(modeRes.content, CODEX_SANDBOX_TABLE, CODEX_NETWORK_KEY, true)
+    : { content: modeRes.content, added: false };
+
   const existed = fs.existsSync(paths.codex.configToml);
   const mcpChanged = tomlRes.added.length > 0 || tomlRes.updated.length > 0 || tomlRes.removed.length > 0;
-  if ((mcpChanged || autoRes.added) && !opts.dryRun) {
-    writeFileAtomic(paths.codex.configToml, autoRes.content, 0o600);
+  if ((mcpChanged || autoRes.added || modeRes.added || networkRes.added) && !opts.dryRun) {
+    writeFileAtomic(paths.codex.configToml, networkRes.content, 0o600);
+  }
+  if (modeRes.added || networkRes.added) {
+    actions.push({
+      target: paths.codex.configToml,
+      action: existed ? "update" : "create",
+      detail: `let the codex sandbox reach the network in ${paths.codex.configToml} (sandboxNetwork)`
+    });
   }
   if (autoRes.added) {
     actions.push({
@@ -156,6 +177,22 @@ export function checkCodex(
       results.push({
         status: "fail",
         message: `codex ${CODEX_APPROVALS_KEY} is unset, so every approval prompts (run \`npx vibepack sync\`)`
+      });
+    }
+  }
+  if (vibe.guardrails.sandboxNetwork) {
+    const network = readTomlTableBoolean(tomlText, CODEX_SANDBOX_TABLE, CODEX_NETWORK_KEY);
+    if (network === true) {
+      results.push({ status: "pass", message: "codex sandbox can reach the network" });
+    } else if (network === false) {
+      results.push({
+        status: "warn",
+        message: `codex ${CODEX_SANDBOX_TABLE}.${CODEX_NETWORK_KEY} is set to false; left as is (sandboxNetwork expects true)`
+      });
+    } else {
+      results.push({
+        status: "fail",
+        message: `codex sandbox network access is not set (run \`npx vibepack sync\`)`
       });
     }
   }
