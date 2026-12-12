@@ -24,7 +24,7 @@ Usage:
                      .cross-review-sensitive file.
   --model <name>=<model>
                      Model for one reviewer, overriding the level, for
-                     example codex=gpt-6.2-astra. Repeatable.
+                     example codex=gpt-6.3-astra. Repeatable.
 
   peer-review.sh --list-models    Show the models each installed CLI offers now.
   peer-review.sh --check-models   Check tiers.conf against those models.
