@@ -6,7 +6,7 @@ import { resolvePaths } from "../src/paths.js";
 import { createDefaultConfig, saveUserConfig } from "../src/config.js";
 import { runSync } from "../src/commands/sync.js";
 import { runDoctor } from "../src/commands/doctor.js";
-import { parseCodexMcpServer, readTopLevelTomlString } from "../src/mcp/toml.js";
+import { parseCodexMcpServer, readTomlTableBoolean, readTopLevelTomlString } from "../src/mcp/toml.js";
 import type { FetchLike } from "../src/mcp/resolver.js";
 
 const tmpDirs: string[] = [];
@@ -150,6 +150,22 @@ describe("end-to-end sync, lockstep MCP updates, pruning, and agent-setup compat
     const resync = await runSync(paths, { offline: true, which: fakeWhich });
     expect(resync.actions.filter((a) => a.target === paths.agy.cliSettings)).toEqual([]);
     expect(resync.actions.filter((a) => a.target === paths.codex.configToml)).toEqual([]);
+
+    // Sandbox network access is off unless the user's own config turns it on
+    expect(readTomlTableBoolean(fs.readFileSync(paths.codex.configToml, "utf8"), "sandbox_workspace_write", "network_access")).toBeNull();
+    config.guardrails = { ...config.guardrails, sandboxNetwork: true };
+    saveUserConfig(paths, config);
+    await runSync(paths, { offline: true, which: fakeWhich });
+    const networkToml = fs.readFileSync(paths.codex.configToml, "utf8");
+    expect(readTomlTableBoolean(networkToml, "sandbox_workspace_write", "network_access")).toBe(true);
+    expect(readTopLevelTomlString(networkToml, "sandbox_mode")).toBe("workspace-write");
+    expect(parseCodexMcpServer(networkToml, "fetch")?.args).toEqual(["mcp-server-fetch==0.6.2"]);
+    const networkDoctor = await runDoctor(paths, { which: fakeWhich, skipCrossReviewModelCheck: true });
+    expect(networkDoctor.failed).toBe(0);
+    expect(networkDoctor.sections.flatMap((s) => s.checks.map((c) => `${c.status}: ${c.message}`)))
+      .toContain("pass: codex sandbox can reach the network");
+    const networkResync = await runSync(paths, { offline: true, which: fakeWhich });
+    expect(networkResync.actions.filter((a) => a.target === paths.codex.configToml)).toEqual([]);
 
     // Lockstep update bumps context7 to 1.5.0 across all 3 harnesses at once
     const fetcherV2 = mockRegistry({ "mcp-server-fetch": "0.6.2", "context7-mcp": "1.5.0" });
