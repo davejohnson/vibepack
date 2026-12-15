@@ -291,6 +291,29 @@ const BUILTIN_MANIFESTS: Record<string, PackManifest> = {
     }
   },
 
+  "headless-browser": {
+    schemaVersion: 1,
+    name: "headless-browser",
+    version: "0.1.0",
+    description:
+      "Headless browser skill: load a page, read its errors, take screenshots and click through a flow on machines with no screen, including inside an agent sandbox.",
+    tags: ["browser", "testing", "skills"],
+    compatibility: {
+      harnesses: ["agy", "claude", "codex"]
+    },
+    prerequisites: [
+      {
+        cmd: "playwright-cli",
+        required: false,
+        purpose: "Drives the headless browser for the headless-browser skill",
+        installHint: {
+          macos: "npm install -g @playwright/cli && playwright-cli install-browser chromium",
+          linux: "npm install -g @playwright/cli && playwright-cli install-browser chromium"
+        }
+      }
+    ]
+  },
+
   // Granular packs remain available for users who want a minimal subset
   "safe-git-github": {
     schemaVersion: 1,

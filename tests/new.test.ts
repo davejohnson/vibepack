@@ -53,7 +53,7 @@ describe("vibepack new", () => {
   });
 
   it("copies an existing pack into an editable one that installs the same things", () => {
-    for (const builtin of ["web-and-bugs", "working-agreements", "cross-review"]) {
+    for (const builtin of ["web-and-bugs", "working-agreements", "cross-review", "headless-browser"]) {
       const source = loadBuiltinPack(builtin);
       const result = runNew("mine", { cwd: tempDir(), from: source });
       const copy = loadPackFromDir(result.dir, "local:.");
