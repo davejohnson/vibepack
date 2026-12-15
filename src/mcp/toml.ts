@@ -228,11 +228,15 @@ export function parseCodexMcpServer(tomlText: string, name: string): { command?:
   return { command, args, url };
 }
 
+// A quoted name can hold anything, such as the folder path in [projects."/Users/me/app"].
+const HEADER_NAME = String.raw`(?:[A-Za-z0-9_-]+|"[^"]*"|'[^']*')`;
+const SECTION_HEADER = new RegExp(String.raw`^\s*\[\[?\s*${HEADER_NAME}(?:\s*\.\s*${HEADER_NAME})*\s*\]\]?\s*(#.*)?$`);
+
 /** Index of the first `[section]` header line, or lines.length when there is none. */
 function firstSectionIndex(lines: string[]): number {
   for (let i = 0; i < lines.length; i += 1) {
     // A real header such as [tui] or [[plugins]]; not a line of a multi-line array value.
-    if (/^\s*\[\[?[A-Za-z0-9_."' -]+\]\]?\s*(#.*)?$/.test(lines[i])) return i;
+    if (SECTION_HEADER.test(lines[i])) return i;
   }
   return lines.length;
 }

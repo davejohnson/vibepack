@@ -111,6 +111,25 @@ describe("top-level TOML string keys", () => {
   });
 });
 
+describe("top-level keys in a config whose first section names a folder", () => {
+  const trusted = `model = "m"\n\n[projects."/Users/me/projects/app"]\ntrust_level = "trusted"\n\n[notice]\nseen = true\n`;
+
+  it("adds the key above the folder section, not inside it", () => {
+    const res = addTopLevelTomlString(trusted, "sandbox_mode", "workspace-write");
+
+    expect(res.content).toBe(
+      `model = "m"\nsandbox_mode = "workspace-write"\n\n[projects."/Users/me/projects/app"]\ntrust_level = "trusted"\n\n[notice]\nseen = true\n`
+    );
+  });
+
+  it("does not read a key inside the folder section as a top-level one", () => {
+    const misplaced = `model = "m"\n\n[projects."/Users/me/projects/app"]\nsandbox_mode = "workspace-write"\n`;
+
+    expect(readTopLevelTomlString(misplaced, "sandbox_mode")).toBeNull();
+    expect(hasTopLevelTomlKey(misplaced, "sandbox_mode")).toBe(false);
+  });
+});
+
 describe("codex table booleans", () => {
   it("adds a missing table at the end and reads the value back", () => {
     const res = addTomlTableBoolean(`model = "x"\n\n[tui]\ntheme = "dark"\n`, "sandbox_workspace_write", "network_access", true);
