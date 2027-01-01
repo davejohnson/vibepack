@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
-    "start": "node serve.mjs"
+    "start": "node serve.mjs",
+    "test": "node --test"
   },
   "devDependencies": {
     "@fontsource-variable/archivo": "^5.0.0",

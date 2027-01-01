@@ -1,0 +1,64 @@
+vibepack — portable vibe packs, version-pinned MCPs, and auto-mode guardrails
+for Antigravity (agy), Claude Code, and Codex.
+
+Usage:
+  vibepack <command> [options]
+
+Commands:
+  init                      Create ~/.config/vibepack/config.json and sync
+    --pack <ref>            Pack to include (repeatable; defaults to 4 starter packs)
+    --remote <owner/repo>   Private GitHub repo for multi-machine push/pull
+    --profile <name>        Create and activate an initial machine profile
+    --dry-run               Preview changes without writing harness configs
+    --no-sync               Only write config.json without syncing
+    --force                 Overwrite existing config.json
+
+  add <pack>                Add a pack (builtin:<name>, local:<path>, or gh:owner/repo[/folder])
+    --profile <name>        Scope pack to a specific named profile
+  remove <pack>             Remove a pack (or exclude a shared pack within --profile)
+    --profile <name>        Scope removal/exclusion to a specific named profile
+
+  mcp add <name>            Add a version-pinned MCP server synced across all harnesses
+    --npm <package>         npm package (pinned via npx -y <pkg>@<version>)
+    --pypi <package>        PyPI package (pinned via uvx <pkg>==<version>)
+    --url <url>             Remote HTTP MCP endpoint
+    --cmd <command>         Local executable command
+    --version <ver>         Exact version or "latest" (default: latest, locked in lockfile)
+    --arg <value>           Extra argument (repeatable)
+    --env-var <NAME>        Required environment variable name (repeatable; never stores secret)
+    --harness <id>          Restrict to harness: agy, claude, codex (repeatable)
+    --profile <name>        Scope MCP to a specific named profile (e.g. mac, spark)
+    --all                   Force install even if a harness has a native equivalent
+  mcp remove <name>         Remove a user MCP server (or exclude it within --profile)
+    --profile <name>        Scope removal/exclusion to a specific named profile
+
+  profile list              List configured profiles and show the active machine profile
+  profile create <name>     Create a named profile override in config.json
+    --description <text>    Optional description
+    --use                   Immediately activate and sync this profile
+  profile use <name>        Switch this machine's active profile ("default" or --none for base)
+    --none                  Clear active profile and use the shared base config
+  profile remove <name>     Delete a named profile from config.json
+
+  sync                      Compile active packs & pinned MCPs into all installed harnesses
+    --profile <name>        Sync a specific profile (with --dry-run, previews without switching)
+    --dry-run               Preview changes without modifying harness configs
+    --offline               Skip registry lookups and use lockfile versions
+
+  update                    Check GitHub packs and npm/PyPI MCPs for updates, pin, and sync
+    --profile <name>        Update using a specific profile
+    --dry-run               Preview available updates without writing
+
+  doctor                    Verify prerequisites, auto mode, guardrails, skills, and MCP pins
+    --profile <name>        Verify against a specific profile
+  list                      Show detected harnesses, active profile, packs, and pinned MCPs
+    --profile <name>        Inspect a specific profile
+
+  new <name>                Create a starter pack in a new folder, with every file explained
+    --from <pack>           Start from an editable copy of an existing pack (builtin:<name>, gh:owner/repo)
+  publish [path]            Check a pack you wrote can be followed, and show how to share it
+                            (read-only; run it in the pack's repository)
+
+  push [owner/repo]         Push config.json (all profiles) + lockfile to your private sync repo
+  pull [owner/repo]         Pull config.json + lockfile and sync this machine
+    --profile <name>        Select and persist this machine's active profile ("default" for base)

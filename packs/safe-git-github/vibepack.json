@@ -1,0 +1,202 @@
+{
+  "schemaVersion": 1,
+  "name": "safe-git-github",
+  "version": "0.1.0",
+  "description": "Minimal pack: auto-mode defaults, destructive git guardrails, and standalone gh rules.",
+  "tags": [
+    "git",
+    "github",
+    "guardrails"
+  ],
+  "compatibility": {
+    "harnesses": [
+      "agy",
+      "claude",
+      "codex"
+    ]
+  },
+  "rules": [
+    {
+      "id": "safe-git-github",
+      "file": "rules.md"
+    }
+  ],
+  "guardrails": {
+    "mode": "auto",
+    "allow": [
+      {
+        "cmd": [
+          "gh",
+          "pr",
+          [
+            "view",
+            "list",
+            "checks",
+            "diff",
+            "status"
+          ]
+        ]
+      },
+      {
+        "cmd": [
+          "gh",
+          "issue",
+          [
+            "view",
+            "list",
+            "status"
+          ]
+        ]
+      },
+      {
+        "cmd": [
+          "gh",
+          "run",
+          [
+            "view",
+            "list"
+          ]
+        ]
+      },
+      {
+        "cmd": [
+          "gh",
+          "repo",
+          [
+            "view",
+            "list"
+          ]
+        ]
+      },
+      {
+        "cmd": [
+          "gh",
+          "workflow",
+          [
+            "view",
+            "list"
+          ]
+        ]
+      },
+      {
+        "cmd": [
+          "gh",
+          "release",
+          [
+            "view",
+            "list"
+          ]
+        ]
+      },
+      {
+        "cmd": [
+          "gh",
+          "search",
+          [
+            "repos",
+            "issues",
+            "prs",
+            "code"
+          ]
+        ]
+      },
+      {
+        "cmd": [
+          "gh",
+          "auth",
+          "status"
+        ]
+      },
+      {
+        "cmd": [
+          "git",
+          [
+            "status",
+            "diff",
+            "log",
+            "show",
+            "branch",
+            "rev-parse",
+            "remote",
+            "tag",
+            "ls-files"
+          ]
+        ]
+      },
+      {
+        "cmd": [
+          "git",
+          [
+            "add",
+            "commit",
+            "switch",
+            "checkout",
+            "merge",
+            "worktree",
+            "stash",
+            "fetch",
+            "pull",
+            "push",
+            "clone"
+          ]
+        ]
+      }
+    ],
+    "ask": [
+      {
+        "cmd": [
+          "git",
+          "push"
+        ],
+        "withAnyFlag": [
+          "--force",
+          "-f",
+          "--force-with-lease",
+          "--mirror",
+          "--delete"
+        ]
+      },
+      {
+        "cmd": [
+          "git",
+          "branch",
+          "-D"
+        ]
+      },
+      {
+        "cmd": [
+          "git",
+          "stash",
+          [
+            "drop",
+            "clear"
+          ]
+        ]
+      },
+      {
+        "cmd": [
+          "git",
+          "reset",
+          "--hard"
+        ]
+      },
+      {
+        "cmd": [
+          "git",
+          "clean"
+        ]
+      }
+    ]
+  },
+  "prerequisites": [
+    {
+      "cmd": "gh",
+      "required": true,
+      "purpose": "Standalone GitHub PR/issue/check lookups",
+      "installHint": {
+        "macos": "brew install gh",
+        "linux": "sudo apt-get install gh"
+      }
+    }
+  ]
+}

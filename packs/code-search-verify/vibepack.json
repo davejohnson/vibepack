@@ -1,0 +1,59 @@
+{
+  "schemaVersion": 1,
+  "name": "code-search-verify",
+  "version": "0.1.0",
+  "description": "Minimal pack: fast low-token code search (rg, ast-grep) and destructive find guardrails.",
+  "tags": [
+    "search",
+    "verification"
+  ],
+  "compatibility": {
+    "harnesses": [
+      "agy",
+      "claude",
+      "codex"
+    ]
+  },
+  "rules": [
+    {
+      "id": "code-search-verify",
+      "file": "rules.md"
+    }
+  ],
+  "guardrails": {
+    "ask": [
+      {
+        "cmd": [
+          "find"
+        ],
+        "withAnyFlag": [
+          "-delete",
+          "-exec",
+          "-execdir",
+          "-ok",
+          "-okdir"
+        ]
+      }
+    ]
+  },
+  "prerequisites": [
+    {
+      "cmd": "rg",
+      "required": true,
+      "purpose": "Fast, low-token text search",
+      "installHint": {
+        "macos": "brew install ripgrep",
+        "linux": "sudo apt-get install ripgrep"
+      }
+    },
+    {
+      "cmd": "ast-grep",
+      "required": false,
+      "purpose": "Structural AST code search",
+      "installHint": {
+        "macos": "brew install ast-grep",
+        "linux": "uv tool install ast-grep-cli"
+      }
+    }
+  ]
+}

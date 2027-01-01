@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "name": "cross-review",
+  "version": "0.1.0",
+  "description": "Multi-model peer review skill: let Claude Code, Codex, and Antigravity review each other's work with live model checks.",
+  "tags": [
+    "review",
+    "multi-model",
+    "skills"
+  ],
+  "compatibility": {
+    "harnesses": [
+      "agy",
+      "claude",
+      "codex"
+    ]
+  }
+}

@@ -1,6 +1,7 @@
 // Builds the static vibepack.sh site into site/out.
-// Pack details come from the built CLI, so the page cannot drift from what
-// `vibepack init` really installs. Run `npm run build` in the repo root first.
+// Pack details come from the CLI itself (`go run . site-data`), so the page
+// cannot drift from what `vibepack init` really installs.
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,46 +10,19 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..");
 const out = path.join(here, "out");
 
-const { listBuiltinPacks, loadBuiltinPack, DEFAULT_BUILTIN_PACKS } = await import(
-  path.join(root, "dist", "packs", "builtins.js")
-);
-const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
 const repoUrl = "https://github.com/davejohnson/vibepack";
 
 const esc = (s) =>
   String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-const { describePackContents } = await import(path.join(root, "dist", "packs", "describe.js"));
-const { loadPack } = await import(path.join(root, "dist", "packs", "loader.js"));
-const contents = (pack) => describePackContents(pack).map((c) => [c.label, c.detail]);
 
-const starters = new Set(DEFAULT_BUILTIN_PACKS);
-const packs = listBuiltinPacks().map((m) => {
-  const loaded = loadBuiltinPack(m.name);
-  return {
-    name: m.name,
-    ref: `builtin:${m.name}`,
-    version: m.version,
-    description: m.description,
-    starter: starters.has(`builtin:${m.name}`),
-    contents: contents(loaded)
-  };
-});
-
-// Packs listed after review. Each entry is { "ref": "gh:owner/repo" } or { "ref": "gh:owner/repo/folder" }.
-const listedRefs = JSON.parse(fs.readFileSync(path.join(here, "directory.json"), "utf8"));
-const cacheDir = path.join(here, ".cache");
-const listed = listedRefs.map(({ ref }) => {
-  const loaded = loadPack(ref, { homeDir: cacheDir, packsCacheDir: path.join(cacheDir, "packs"), refresh: true });
-  const hasManifest = loaded.rootDir && fs.existsSync(path.join(loaded.rootDir, "vibepack.json"));
-  return {
-    name: ref.replace(/^gh:/, ""),
-    ref,
-    version: loaded.manifest.version,
-    description: hasManifest ? (loaded.manifest.description ?? "") : "",
-    starter: false,
-    contents: contents(loaded)
-  };
-});
+// Built-in packs, and the packs listed after review in directory.json. Each entry there is
+// { "ref": "gh:owner/repo" } or { "ref": "gh:owner/repo/folder" }.
+const { version, packs, listed } = JSON.parse(
+  execFileSync("go", ["run", ".", "site-data", path.join(here, "directory.json"), path.join(here, ".cache")], {
+    cwd: root,
+    encoding: "utf8"
+  })
+);
 
 const command = (text, label = "Copy") =>
   `<span class="cmd"><code>${esc(text)}</code><button type="button" data-copy="${esc(text)}">${label}</button></span>`;
@@ -65,7 +39,7 @@ const rowsFor = (items) => items
             <dl>
               ${p.contents.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join("\n              ")}
               <div class="get"><dt>Get it</dt><dd>${
-                p.starter ? "Installed by <code>init</code>" : command(`npx vibepack add ${p.ref}`)
+                p.starter ? "Installed by <code>init</code>" : command(`vibepack add ${p.ref}`)
               }</dd></div>
             </dl>
           </td>
@@ -123,7 +97,8 @@ const html = `<!doctype html>
     <div class="pitch">
       <h1>The same agent setup in Claude Code, Codex and Antigravity</h1>
       <p>vibepack is a command-line tool. You declare your rules, skills, MCP servers and guardrails once. It writes them into each agent's own settings and pins every version in a lockfile, so all three change together or not at all.</p>
-      <p class="try">${command("npx vibepack init --dry-run")}<span class="aside">Shows every change it would make. Writes nothing.</span></p>
+      <p class="try">${command("go install github.com/davejohnson/vibepack@latest")}<span class="aside">Installs the command. Needs Go.</span></p>
+      <p class="try">${command("vibepack init --dry-run")}<span class="aside">Shows every change it would make. Writes nothing.</span></p>
     </div>
 
     <aside class="label" aria-label="How vibepack delivers your setup">
@@ -146,7 +121,7 @@ const html = `<!doctype html>
   <section class="sheet" id="packs">
     <div class="sheet-head">
       <h2>Packing list</h2>
-      <p>A pack is a bundle of agent setup. These ${packs.length} ship with vibepack ${esc(pkg.version)}. Each line shows exactly what the pack puts on your machine.</p>
+      <p>A pack is a bundle of agent setup. These ${packs.length} ship with vibepack ${esc(version)}. Each line shows exactly what the pack puts on your machine.</p>
     </div>
     <table>
       ${tableHead}
@@ -164,18 +139,18 @@ const html = `<!doctype html>
     <ol>
       <li>
         <h3>Add it</h3>
-        ${command("npx vibepack add gh:owner/repo")}
+        ${command("vibepack add gh:owner/repo")}
         <p>End with <code>@v1.2.0</code> or a commit to hold the pack at that point.</p>
         <p>When a repository holds several packs, name the folder too: <code>gh:owner/repo/folder</code>. A pack can bring others from its own repository with it, and the output names each one.</p>
       </li>
       <li>
         <h3>See what moved</h3>
-        ${command("npx vibepack update --dry-run")}
+        ${command("vibepack update --dry-run")}
         <p>Lists the packs and MCP servers with newer versions than the ones you pinned.</p>
       </li>
       <li>
         <h3>Take the update</h3>
-        ${command("npx vibepack update")}
+        ${command("vibepack update")}
         <p>Pins the new versions and writes them to every agent in one go.</p>
       </li>
     </ol>
@@ -195,7 +170,7 @@ ${listedSheet}
     <ol>
       <li>
         <h3>Start one</h3>
-        ${command("npx vibepack new my-pack")}
+        ${command("vibepack new my-pack")}
         <p>Creates a folder with a working example of each part, and a readme that explains them. Keep the parts you want and delete the rest. A pack with one skill is still a pack.</p>
         <dl class="parts">
           <div><dt><code>rules.md</code></dt><dd><b>Rules.</b> Standing instructions every agent reads at the start of every session. Keep them short.</dd></div>
@@ -204,7 +179,7 @@ ${listedSheet}
           <div><dt><code>vibepack.json</code></dt><dd><b>The label.</b> The pack's name, version and description, plus anything that is not a text file: MCP servers to install, commands agents must ask before running, and tools the pack needs.</dd></div>
         </dl>
         <p>Or start from a pack you already like. This makes an editable copy of it under your own name:</p>
-        ${command("npx vibepack new my-pack --from gh:owner/repo")}
+        ${command("vibepack new my-pack --from gh:owner/repo")}
       </li>
       <li>
         <h3>Or keep a set</h3>
@@ -222,7 +197,7 @@ ${listedSheet}
       </li>
       <li>
         <h3>Check it</h3>
-        ${command("npx vibepack publish")}
+        ${command("vibepack publish")}
         <p>Run it inside the folder once you have pushed it to GitHub. It shows what followers will get, flags anything that would stop them, and prints the line they use to follow you. It changes nothing and sends nothing.</p>
       </li>
       <li>
@@ -234,7 +209,7 @@ ${listedSheet}
 </main>
 
 <footer>
-  <p>vibepack ${esc(pkg.version)}, MIT licensed. <a href="${repoUrl}">Source and issues on GitHub</a>.</p>
+  <p>vibepack ${esc(version)}, MIT licensed. <a href="${repoUrl}">Source and issues on GitHub</a>.</p>
 </footer>
 
 <script src="site.js" defer></script>

@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "name": "web-and-bugs",
+  "version": "0.1.0",
+  "description": "Version-pinned fetch MCP (native-aware) plus the full evidence-first bug-fixing protocol.",
+  "tags": [
+    "web",
+    "mcp",
+    "debugging"
+  ],
+  "compatibility": {
+    "harnesses": [
+      "agy",
+      "claude",
+      "codex"
+    ]
+  },
+  "rules": [
+    {
+      "id": "web-and-bugs",
+      "file": "rules.md"
+    }
+  ],
+  "mcps": [
+    {
+      "name": "fetch",
+      "transport": "pypi",
+      "package": "mcp-server-fetch",
+      "version": "latest",
+      "skipIfNative": [
+        "web-fetch"
+      ],
+      "description": "Fetch web pages and docs cleanly as markdown"
+    }
+  ],
+  "guardrails": {
+    "allowMcp": [
+      "fetch/*"
+    ],
+    "allowNativeWeb": true
+  },
+  "prerequisites": [
+    {
+      "cmd": "uvx",
+      "required": true,
+      "checkNonLoginPath": true,
+      "purpose": "Runs version-pinned Python MCP servers like mcp-server-fetch",
+      "installHint": {
+        "macos": "brew install uv",
+        "linux": "curl -LsSf https://astral.sh/uv/install.sh | sh"
+      }
+    }
+  ]
+}

@@ -4,7 +4,7 @@ Portable vibe packs, version-pinned MCP servers, and auto-mode guardrails across
 
 ## Why vibepack
 
-- **Lockstep, version-pinned MCPs across every harness**: Declare an MCP once (`--npm`, `--pypi`, `--url`, or `--cmd`), pin exact versions in `vibepack.lock.json`, write native entries into Antigravity, Claude Code, and Codex, and bump them together with `npx vibepack update`.
+- **Lockstep, version-pinned MCPs across every harness**: Declare an MCP once (`--npm`, `--pypi`, `--url`, or `--cmd`), pin exact versions in `vibepack.lock.json`, write native entries into Antigravity, Claude Code, and Codex, and bump them together with `vibepack update`.
 - **Built-in battle-tested packs**: Ships out of the box with `builtin:working-agreements`, `builtin:web-and-bugs` (pinned `fetch` MCP + full evidence-first bug-fixing protocol), `builtin:cross-review` (multi-model peer review with live model checks), and `builtin:product-design` (flow and hierarchy, plus a visual-design skill so new sites do not all look machine-made). Add `builtin:headless-browser` to give agents a browser with no window for checking pages on a remote machine or inside a sandbox; it needs `playwright-cli`.
 - **Auto mode + lightweight guardrails**: Defaults every installed harness to `auto` mode while enforcing explicit safety prompts (`ask`) for destructive git/find commands—without touching local secrets, unmanaged MCPs, or Claude’s local `autoMode` rules. Claude gets `permissions.defaultMode`, Codex gets `approvals_reviewer = "auto_review"` (only when unset). agy does not keep `auto` in its settings file, so start it with `agy --mode auto`; `doctor` reminds you.
 - **Unattended work**: Set `"sandboxNetwork": true` under `guardrails` in your config or in one profile to let Codex's sandbox reach the network, so an overnight session can push, fetch and install packages without stopping. It is off by default, a pack cannot turn it on, and an existing Codex setting is left alone.
@@ -13,20 +13,23 @@ Portable vibe packs, version-pinned MCP servers, and auto-mode guardrails across
 ## Quick start
 
 ```bash
+# 0. Install the command (needs Go 1.27 or newer)
+go install github.com/davejohnson/vibepack@latest
+
 # 1. Initialize with built-in packs and preview changes
-npx vibepack init --dry-run
+vibepack init --dry-run
 
 # 2. Apply across detected harnesses
-npx vibepack sync
+vibepack sync
 
 # 3. Add a version-pinned MCP across every harness
-npx vibepack mcp add context7 --npm @upstash/context7-mcp
+vibepack mcp add context7 --npm @upstash/context7-mcp
 
 # 4. Update packs & MCP versions together in lockstep
-npx vibepack update
+vibepack update
 
 # 5. Verify prerequisites, auto mode, guardrails, MCP pins, and cross-review models
-npx vibepack doctor
+vibepack doctor
 ```
 
 ## Publish a pack
@@ -34,7 +37,7 @@ npx vibepack doctor
 Start with a working example of every part:
 
 ```bash
-npx vibepack new my-pack
+vibepack new my-pack
 ```
 
 That creates `rules.md` (instructions agents read every session), a `skills` folder (instructions for one kind of task, loaded when it matches), a `guidance` folder (longer notes a rule can point to) and `vibepack.json` (name, version, description, and any MCP servers, command permissions or required tools). The generated readme explains each one. Delete what you do not need.
@@ -44,17 +47,17 @@ To start from a pack you already like, add `--from builtin:<name>` or `--from gh
 Once it is pushed to GitHub, run this from inside it:
 
 ```bash
-npx vibepack publish
+vibepack publish
 ```
 
-It shows what followers will get, flags anything that would stop them, and prints the line they use to follow you (`npx vibepack add gh:owner/repo`). For a public repository it also prints a link that asks for the pack to be listed on vibepack.sh. The command changes nothing and sends nothing.
+It shows what followers will get, flags anything that would stop them, and prints the line they use to follow you (`vibepack add gh:owner/repo`). For a public repository it also prints a link that asks for the pack to be listed on vibepack.sh. The command changes nothing and sends nothing.
 
 ### Several packs in one repository
 
 A pack can sit in a folder of a repository, so one repository can hold a set of them. Followers name the folder:
 
 ```bash
-npx vibepack add gh:owner/repo/security
+vibepack add gh:owner/repo/security
 ```
 
 A pack can also bring other packs with it. List them under `includes` in its `vibepack.json`:
@@ -78,32 +81,32 @@ If you follow a pack directly and another pack also includes it, your direct cop
 On your primary machine:
 
 ```bash
-npx vibepack push <owner>/<private-sync-repo>
+vibepack push <owner>/<private-sync-repo>
 ```
 
 On a second machine:
 
 ```bash
-npx vibepack pull <owner>/<private-sync-repo>
+vibepack pull <owner>/<private-sync-repo>
 ```
 
 If your machines share most rules/packs but differ in a few MCPs, packs, or personal rules (for example, a dev laptop using a local build vs. a secondary machine using published npm packages), define named profiles in the same sync repo:
 
 ```bash
 # Create and activate a profile on your dev machine
-npx vibepack profile create mac --description "Dev laptop" --use
-npx vibepack mcp add mytool --cmd node --arg /path/to/local/mcp.js --profile mac
+vibepack profile create mac --description "Dev laptop" --use
+vibepack mcp add mytool --cmd node --arg /path/to/local/mcp.js --profile mac
 
 # Define a second profile from the same machine without touching local harnesses
-npx vibepack profile create spark --description "User-like machine"
-npx vibepack mcp add mytool --npm @scope/mytool --profile spark
+vibepack profile create spark --description "User-like machine"
+vibepack mcp add mytool --npm @scope/mytool --profile spark
 
 # Preview the second profile locally, then push both profiles together
-npx vibepack sync --profile spark --dry-run
-npx vibepack push <owner>/<private-sync-repo>
+vibepack sync --profile spark --dry-run
+vibepack push <owner>/<private-sync-repo>
 
 # On the second machine, pull and pin it to the "spark" profile
-npx vibepack pull <owner>/<private-sync-repo> --profile spark
+vibepack pull <owner>/<private-sync-repo> --profile spark
 ```
 
 Only `config.json` (shared base + all profiles) and `vibepack.lock.json` are synced. Each machine remembers its own active profile in local `state.json`, and local auth tokens, Claude `autoMode` environment settings, unmanaged MCP servers, and machine-local interactive approvals are always preserved.
